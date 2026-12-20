@@ -30,3 +30,29 @@ class Recorder:
 
     def names(self) -> list[str]:
         return [n for n, _ in self.events]
+
+
+from types import SimpleNamespace
+
+
+def build_engine(n_clients=3, n_windows=3, **options):
+    from fakes import FakeWin32
+    from kingdomwindows.engine.actions import Actions
+    from kingdomwindows.engine.arranger import Arranger
+    from kingdomwindows.engine.events import EventBus
+    from kingdomwindows.engine.focus import FocusController
+    from kingdomwindows.engine.hover import HoverLogic
+    from kingdomwindows.engine.session import Session
+
+    fake, bus = FakeWin32(), EventBus()
+    profile = make_profile(n_clients, **options)
+    session = Session(profile)
+    arranger = Arranger(fake, session, bus)
+    focus = FocusController(fake, bus)
+    logic = HoverLogic(profile.options.hover_delay_ms, profile.options.hover_only_when_game_foreground)
+    actions = Actions(session, arranger, focus, logic, fake, bus)
+    for i in range(n_windows):
+        fake.add(101 + i)
+        arranger.adopt(session.clients[i], fake.info(101 + i))
+    return SimpleNamespace(fake=fake, bus=bus, session=session, arranger=arranger,
+                           focus=focus, logic=logic, actions=actions)
