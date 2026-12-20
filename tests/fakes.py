@@ -18,6 +18,7 @@ class FakeWindow:
     style: int = 0x10CF0000     # WS_VISIBLE | WS_OVERLAPPEDWINDOW
     exstyle: int = 0x100        # WS_EX_WINDOWEDGE
     minimized: bool = False
+    maximized: bool = False
     elevated: bool = False
 
 
@@ -64,9 +65,13 @@ class FakeWin32:
     def is_minimized(self, hwnd):
         return self.windows[hwnd].minimized
 
+    def is_maximized(self, hwnd):
+        return self.windows[hwnd].maximized
+
     def restore(self, hwnd):
         self.calls.append(("restore", hwnd))
         self.windows[hwnd].minimized = False
+        self.windows[hwnd].maximized = False
 
     def get_style(self, hwnd):
         w = self.windows[hwnd]

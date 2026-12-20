@@ -34,6 +34,7 @@ EnumWindows = _sig(user32.EnumWindows, B, WNDENUMPROC, wintypes.LPARAM)
 IsWindowVisible = _sig(user32.IsWindowVisible, B, H)
 IsWindow = _sig(user32.IsWindow, B, H)
 IsIconic = _sig(user32.IsIconic, B, H)
+IsZoomed = _sig(user32.IsZoomed, B, H)
 GetWindowTextLengthW = _sig(user32.GetWindowTextLengthW, I, H)
 GetWindowTextW = _sig(user32.GetWindowTextW, I, H, wintypes.LPWSTR, I)
 SendMessageTimeoutW = _sig(user32.SendMessageTimeoutW, LONG_PTR, H, U, wintypes.WPARAM,
@@ -169,6 +170,9 @@ class RealWinAPI:
 
     def is_minimized(self, hwnd: int) -> bool:
         return bool(IsIconic(hwnd))
+
+    def is_maximized(self, hwnd: int) -> bool:
+        return bool(IsZoomed(hwnd))
 
     def restore(self, hwnd: int) -> None:
         ShowWindow(hwnd, SW_RESTORE)

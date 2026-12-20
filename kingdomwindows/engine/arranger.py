@@ -1,6 +1,8 @@
 """Arranger: the only code that moves, resizes, restyles or renames game windows."""
 from __future__ import annotations
 
+import os
+
 from ..model.geometry import Rect
 from ..model.layout import Resolved, resolve_slots
 from .events import CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED, WARNING, EventBus
@@ -17,6 +19,7 @@ WS_EX_WINDOWEDGE = 0x00000100
 WS_EX_CLIENTEDGE = 0x00000200
 WS_EX_STATICEDGE = 0x00020000
 
+WS_OVERLAPPEDWINDOW = 0x00CF0000
 STYLE_STRIP = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
 EXSTYLE_STRIP = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE
 
@@ -46,8 +49,8 @@ class Arranger:
         return self._resolved().rects
 
     def _prepare(self, cs: ClientState) -> None:
-        """Restore if minimized; strip borders if the profile wants borderless."""
-        if self.api.is_minimized(cs.hwnd):
+        """Restore if minimized or maximized; strip borders if the profile wants borderless."""
+        if self.api.is_minimized(cs.hwnd) or self.api.is_maximized(cs.hwnd):
             self.api.restore(cs.hwnd)
         if self._opts.borderless:
             style, ex = self.api.get_style(cs.hwnd)
@@ -57,8 +60,14 @@ class Arranger:
 
     def adopt(self, cs: ClientState, w: WindowInfo) -> None:
         cs.hwnd, cs.pid = w.hwnd, w.pid
-        cs.orig_style = self.api.get_style(w.hwnd)
+        style, ex = self.api.get_style(w.hwnd)
+        cs.orig_style = (style, ex)
         cs.orig_title = w.title
+        if self._opts.borderless and not style & STYLE_STRIP:
+            # Already stripped (e.g. this app was killed earlier): record a sensible original.
+            cs.orig_style = (style | WS_OVERLAPPEDWINDOW, ex)
+        if self._is_own_title(w.title):
+            cs.orig_title = self._guess_original_title(w)
         if self._opts.rename_titles:
             self.api.set_title(w.hwnd, client_title(self.session.profile.name, cs.name))
         cs.slot = self.session.choose_slot(cs)
@@ -66,6 +75,20 @@ class Arranger:
             self._prepare(cs)
             self.api.move_many([(cs.hwnd, self.screen_rects()[cs.slot])])
         self.bus.emit(CLIENT_ADDED, client=cs)
+
+    def _is_own_title(self, title: str) -> bool:
+        p = self.session.profile
+        return any(title == client_title(p.name, c.name) for c in p.clients)
+
+    def _guess_original_title(self, w: WindowInfo) -> str:
+        """Best guess at a window's title before this app renamed it: the exe base name."""
+        base = os.path.splitext(w.exe)[0]
+        if not base:
+            return self.session.profile.name
+        for name in self.session.profile.match.process_names:
+            if os.path.splitext(name)[0].lower() == base.lower():
+                return os.path.splitext(name)[0]
+        return base
 
     def forget(self, cs: ClientState) -> None:
         """The client's window is gone: keep its slot empty, remember where it was."""

@@ -18,3 +18,7 @@ Run with `.venv\Scripts\python -m kingdomwindows`. Start with WoW in windowed mo
 - [ ] Run WoW as administrator (and KingdomWindows not): a warning appears with "Restart as administrator"; after restarting elevated, control works.
 - [ ] Second start of KingdomWindows shows "already running" and exits.
 - [ ] Repeat swap, hover and cycle with EverQuest and with EVE (multiple monitors if available).
+- [ ] Kill KingdomWindows in Task Manager, restart it, Exit → borders and titles come back.
+- [ ] Start WoW with Maximized ticked → placed at exact slot size.
+- [ ] Swap across monitors with different scaling keeps exact slot size.
+- [ ] Hand-edit settings.json with a bad `log_level` (e.g. "LOUD") → app still starts, the file is moved to settings.json.bad and a tray warning appears.

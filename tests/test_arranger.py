@@ -147,3 +147,45 @@ def test_release_all_restores_style_and_title():
     for h in (101, 102):
         assert fake.windows[h].style == 0x10CF0000 and fake.windows[h].exstyle == 0x100
         assert fake.windows[h].title == "World of Warcraft"
+
+
+# ---- final-fix wave ----
+def test_adopt_already_stripped_and_renamed_window_restores_sensible_originals():
+    """I1: the app was killed; a restart sees a stripped, renamed window."""
+    fake, bus = FakeWin32(), EventBus()
+    session = Session(make_profile(3))
+    arr = Arranger(fake, session, bus)
+    fake.add(101, title="Test - Client 1", style=0x10000000, exstyle=0)
+    arr.adopt(session.client(1), fake.info(101))
+    arr.release_all()
+    w = fake.windows[101]
+    assert w.style & (WS_CAPTION | WS_THICKFRAME) == WS_CAPTION | WS_THICKFRAME
+    assert w.title == "Wow"
+
+
+def test_adopt_renamed_window_with_unknown_exe_falls_back_to_profile_name():
+    fake, bus = FakeWin32(), EventBus()
+    session = Session(make_profile(3))
+    arr = Arranger(fake, session, bus)
+    fake.add(101, title="Test - Client 2", exe="")
+    arr.adopt(session.client(2), fake.info(101))
+    assert session.client(2).orig_title == "Test"
+
+
+def test_adopt_borderless_window_with_foreign_title_keeps_title():
+    fake, bus = FakeWin32(), EventBus()
+    session = Session(make_profile(3))
+    arr = Arranger(fake, session, bus)
+    fake.add(101, title="Some Game", style=0x10000000, exstyle=0)
+    arr.adopt(session.client(1), fake.info(101))
+    assert session.client(1).orig_title == "Some Game"
+
+
+def test_prepare_restores_maximized_windows():
+    """I3"""
+    fake, session, arr, rec = setup(n_windows=1)
+    fake.windows[101].maximized = True
+    fake.calls.clear()
+    arr.apply_layout()
+    assert ("restore", 101) in fake.calls
+    assert fake.windows[101].maximized is False
