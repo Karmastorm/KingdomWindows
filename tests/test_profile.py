@@ -96,3 +96,21 @@ def test_wrong_typed_options_raise_value_error():
         profile_from_dict(d)
     with pytest.raises(ValueError, match="malformed"):
         profile_from_dict(_dict(**{"options.hover_delay_ms": "x"}))
+
+
+@pytest.mark.parametrize("bad", [{"log_level": "LOUD"}, {"log_level": 5}, {"last_profile": 3},
+                                 {"last_profile": None}])
+def test_settings_reject_bad_values(bad):
+    with pytest.raises(ValueError):
+        settings_from_dict({"schema_version": 1, **bad})
+
+
+def test_settings_log_level_is_uppercased():
+    assert settings_from_dict({"schema_version": 1, "log_level": "debug"}).log_level == "DEBUG"
+
+
+def test_process_names_string_is_rejected():
+    d = profile_to_dict(make_profile())
+    d["match"]["process_names"] = "Wow.exe"
+    with pytest.raises(ValueError):
+        profile_from_dict(d)

@@ -62,3 +62,36 @@ def test_settings_missing_bad_and_saved(tmp_path):
     assert (tmp_path / "settings.json.bad").exists()
     store.save_settings(Settings(last_profile="EverQuest"))
     assert store.load_settings() == (Settings(last_profile="EverQuest"), [])
+
+
+def test_bom_saved_files_load(tmp_path):
+    """F1: Notepad-style UTF-8 BOM must not quarantine hand edits."""
+    store = Store(tmp_path)
+    store.ensure()
+    p = make_profile()
+    store.save_profile(p)
+    path = store.profile_path(p.name)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    store.settings_path.write_bytes(b"\xef\xbb\xbf" + json.dumps(
+        {"schema_version": 1, "last_profile": "Test", "log_level": "INFO"}).encode())
+    profiles, warnings = store.load_profiles()
+    assert profiles == [p] and warnings == []
+    assert store.load_settings() == (Settings(last_profile="Test"), [])
+
+
+def test_failed_quarantine_rename_warns_and_continues(tmp_path, monkeypatch):
+    """F3: a locked file must not crash startup."""
+    store = Store(tmp_path)
+    store.ensure()
+    store.save_profile(make_profile())
+    (store.profiles_dir / "Broken.json").write_text("{ nope", encoding="utf-8")
+    store.settings_path.write_text("{ nope", encoding="utf-8")
+
+    def locked(self, target):
+        raise PermissionError("locked")
+    monkeypatch.setattr(type(tmp_path), "replace", locked)
+    profiles, warnings = store.load_profiles()
+    assert [p.name for p in profiles] == ["Test"]
+    assert len(warnings) == 1 and "Broken.json" in warnings[0]
+    settings, swarnings = store.load_settings()
+    assert settings == Settings() and len(swarnings) == 1

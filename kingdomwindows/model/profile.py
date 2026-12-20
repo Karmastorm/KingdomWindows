@@ -131,6 +131,8 @@ def profile_from_dict(d: dict) -> Profile:
             slots.append(Slot(str(s["monitor_id"]), _rect(_obj(s["rect"], "rect")),
                               bool(s.get("is_main", False))))
         match = _obj(d["match"], "match")
+        if not isinstance(match["process_names"], list):
+            raise ValueError("match.process_names must be a list of names")
         opts = dict(_obj(d.get("options", {}), "options"))
         overlay = OverlayStyle(**_obj(opts.pop("overlay", {}), "overlay"))
         p = Profile(

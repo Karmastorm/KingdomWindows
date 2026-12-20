@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 from .model.geometry import MonitorInfo
 from .model.profile import Profile, default_profiles, profile_from_dict, profile_to_dict
 from .model.settings import Settings, settings_from_dict, settings_to_dict
+
+log = logging.getLogger(__name__)
 
 
 class Store:
@@ -46,24 +49,29 @@ class Store:
 
     # ---- reading -------------------------------------------------------
     @staticmethod
-    def _quarantine(path: Path) -> Path:
+    def _quarantine(path: Path) -> str:
+        """Move a bad file aside; returns a note for the warning (never raises)."""
         bad = path.with_name(path.name + ".bad")
         n = 1
         while bad.exists():
             bad = path.with_name(f"{path.name}.{n}.bad")
             n += 1
-        path.replace(bad)
-        return bad
+        try:
+            path.replace(bad)
+        except OSError as e:   # locked file, antivirus...: leave it and carry on
+            log.warning("could not quarantine %s: %s", path, e)
+            return f"left in place (could not move: {e})"
+        return f"moved to {bad.name}"
 
     def load_profiles(self) -> tuple[list[Profile], list[str]]:
         profiles: list[Profile] = []
         warnings: list[str] = []
         for path in sorted(self.profiles_dir.glob("*.json")):
             try:
-                profiles.append(profile_from_dict(json.loads(path.read_text(encoding="utf-8"))))
+                profiles.append(profile_from_dict(json.loads(path.read_text(encoding="utf-8-sig"))))
             except (ValueError, OSError) as e:   # JSONDecodeError and UnicodeDecodeError are ValueErrors
                 bad = self._quarantine(path)
-                warnings.append(f"Profile {path.name} is invalid ({e}); moved to {bad.name}")
+                warnings.append(f"Profile {path.name} is invalid ({e}); {bad}")
         return profiles, warnings
 
     def load_or_create_profiles(self, monitors: list[MonitorInfo]) -> tuple[list[Profile], list[str]]:
@@ -78,7 +86,7 @@ class Store:
         if not self.settings_path.exists():
             return Settings(), []
         try:
-            return settings_from_dict(json.loads(self.settings_path.read_text(encoding="utf-8"))), []
+            return settings_from_dict(json.loads(self.settings_path.read_text(encoding="utf-8-sig"))), []
         except (ValueError, OSError) as e:
             bad = self._quarantine(self.settings_path)
-            return Settings(), [f"settings.json is invalid ({e}); moved to {bad.name}, using defaults"]
+            return Settings(), [f"settings.json is invalid ({e}); {bad}, using defaults"]
