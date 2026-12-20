@@ -38,3 +38,20 @@ def test_wm_hotkey_reaches_hotkey_service(qtbot, tmp_path, qapp):
         qtbot.waitUntil(lambda: got == [4242], timeout=2000)
     finally:
         ctl.shutdown()
+
+
+def test_settings_quarantine_warning_reaches_tray(qtbot, tmp_path, qapp, monkeypatch):
+    from kingdomwindows.ui.tray import Tray
+
+    store = Store(tmp_path)
+    store.ensure()
+    (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
+    settings, warnings = store.load_settings()  # what main() does, once
+    assert warnings
+    notes = []
+    monkeypatch.setattr(Tray, "notify", lambda self, title, text, warn=False: notes.append(text))
+    ctl = AppController(qapp, store, settings=settings, settings_warnings=warnings)
+    try:
+        assert any(w in notes for w in warnings)
+    finally:
+        ctl.shutdown()

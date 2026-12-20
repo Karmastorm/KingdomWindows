@@ -39,7 +39,8 @@ def setup_logging(store: Store, level: str = "INFO") -> None:
 
 
 class AppController:
-    def __init__(self, app: QApplication, store: Store, api=None):
+    def __init__(self, app: QApplication, store: Store, api=None,
+                 settings=None, settings_warnings: list[str] | None = None):
         self.app = app
         self.store = store
         self.api = api or RealWinAPI()
@@ -47,7 +48,10 @@ class AppController:
         self.sink = HotkeySink(self._on_hotkey)
         self.runtime = Runtime(self.api, self.bus, process.launch,
                                registrar=Win32HotkeyRegistrar(self.sink.hwnd))
-        self.settings, warnings = store.load_settings()
+        if settings is None:
+            settings, settings_warnings = store.load_settings()
+        self.settings = settings
+        warnings = settings_warnings or []
         self.profiles, profile_warnings = store.load_or_create_profiles(self.api.monitors())
         self.tray = Tray(self)
         self.overlay = OverlayManager(self.runtime, self.bus, self.api)
@@ -156,7 +160,7 @@ def _acquire_single_instance() -> QLocalServer | None:
 def main() -> int:
     store = Store(Store.default_root())
     store.ensure()
-    settings, _ = store.load_settings()
+    settings, settings_warnings = store.load_settings()
     setup_logging(store, settings.log_level)
     app = QApplication(sys.argv)
     app.setApplicationName("KingdomWindows")
@@ -165,7 +169,7 @@ def main() -> int:
     if server is None:
         log.info("another instance is running; exiting")
         return 0
-    ctl = AppController(app, store)
+    ctl = AppController(app, store, settings=settings, settings_warnings=settings_warnings)
     server.newConnection.connect(lambda: ctl.tray.notify(
         "KingdomWindows", "KingdomWindows is already running (see the tray icon)."))
     sys.excepthook = ctl.handle_exception
