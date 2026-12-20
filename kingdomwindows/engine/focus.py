@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from .events import FOCUS_CHANGED, WARNING, EventBus
+from .events import FOCUS_CHANGED, NOTE, EventBus
 from .ports import WinAPI
 
 log = logging.getLogger(__name__)
@@ -27,5 +27,5 @@ class FocusController:
                 self.bus.emit(FOCUS_CHANGED, hwnd=hwnd)
                 return True
         log.warning("could not focus window %s", hwnd)
-        self.bus.emit(WARNING, text="Windows refused to switch focus. Try the hotkey again.")
+        self.bus.emit(NOTE, text="Windows refused to switch focus. Try the hotkey again.")
         return False

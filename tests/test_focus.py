@@ -1,7 +1,7 @@
 import pytest
 
 from fakes import FakeWin32
-from kingdomwindows.engine.events import FOCUS_CHANGED, WARNING, EventBus
+from kingdomwindows.engine.events import FOCUS_CHANGED, NOTE, WARNING, EventBus
 from kingdomwindows.engine.focus import FocusController
 from support import Recorder
 
@@ -25,13 +25,14 @@ def test_fallback_order(refusals, expected):
     assert rec.events == [(FOCUS_CHANGED, {"hwnd": 7})]
 
 
-def test_gives_up_with_warning():
+def test_gives_up_with_overlay_note_not_tray_warning():
+    """S5: spec section 9 says log + overlay; WARNING would spam tray toasts during play."""
     fake, bus = FakeWin32(), EventBus()
     fake.add(7)
     fake.focus_refusals = 3
-    rec = Recorder(bus, FOCUS_CHANGED, WARNING)
+    rec = Recorder(bus, FOCUS_CHANGED, WARNING, NOTE)
     assert FocusController(fake, bus).focus(7) is False
-    assert rec.names() == [WARNING]
+    assert rec.names() == [NOTE]
 
 
 def test_already_focused_is_a_no_op():
