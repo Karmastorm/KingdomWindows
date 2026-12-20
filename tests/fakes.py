@@ -124,3 +124,21 @@ class FakeWin32:
 
     def self_elevated(self):
         return self.elevated_self
+
+
+from kingdomwindows.model.hotkey import MOD_NOREPEAT
+
+
+class FakeRegistrar:
+    def __init__(self, deny=()):
+        self.deny = set(deny)
+        self.registered: dict[int, tuple[int, int]] = {}
+
+    def register(self, hotkey_id, mods, vk):
+        if (mods & ~MOD_NOREPEAT, vk) in self.deny:
+            return False
+        self.registered[hotkey_id] = (mods, vk)
+        return True
+
+    def unregister(self, hotkey_id):
+        self.registered.pop(hotkey_id, None)
