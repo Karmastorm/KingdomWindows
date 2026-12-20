@@ -3,6 +3,7 @@ one profile; Save writes it, Apply writes it and makes it the active profile, Re
 from __future__ import annotations
 
 import copy
+import logging
 
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QTabWidget,
                                QVBoxLayout, QWidget)
@@ -13,6 +14,7 @@ from ..tray import make_icon
 from .options_page import OptionsPage
 from .profiles_page import ProfilesPage
 
+log = logging.getLogger(__name__)
 ERROR_STYLE = "color: #d9534f"
 LIVE_EVENTS = (PROFILES_CHANGED, CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED)
 
@@ -86,7 +88,12 @@ class SettingsWindow(QWidget):
     def select_profile(self, name: str, force: bool = False) -> bool:
         if not force and name != self.original_name and not self._resolve_unsaved():
             return False
-        self.draft = self.service.get(name)
+        try:
+            draft = self.service.get(name)
+        except ValueError as e:
+            self.show_status(str(e), error=True)
+            return False
+        self.draft = draft
         self.original_name = name
         self.dirty = False
         self._load_pages()
@@ -125,6 +132,10 @@ class SettingsWindow(QWidget):
         except ValueError as e:
             self.show_status(str(e), error=True)
             return None
+        except Exception as e:
+            log.exception("Settings action failed")
+            self.show_status(f"Unexpected error: {e}", error=True)
+            return None
         finally:
             self._busy = False
 
@@ -132,11 +143,18 @@ class SettingsWindow(QWidget):
         self.show_status("")
         failures = self.run(fn, copy.deepcopy(self.draft), self.original_name)
         if failures is None:
+            self._resync_name()
             return False
         self.select_profile(self.draft.name, force=True)
         if failures:
             self.show_status("Some hotkeys could not be registered: " + "; ".join(failures), error=True)
         return True
+
+    def _resync_name(self) -> None:
+        """After a failed save/apply: the library may already have written the rename."""
+        names = [n.casefold() for n in self.service.names()]
+        if self.draft.name.casefold() in names and self.original_name.casefold() not in names:
+            self.original_name = self.draft.name
 
     def save(self) -> bool:
         if not self._store(self.service.save):

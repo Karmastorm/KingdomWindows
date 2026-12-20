@@ -159,3 +159,36 @@ def test_close_with_unsaved_changes_and_unsubscribe(env):
     w.close()
     assert not w.isVisible()
     assert len(env.bus._subs[PROFILES_CHANGED]) == before - 1
+
+
+def test_unexpected_error_is_reported_inline(env):
+    w = env.win
+    edit(page(w, "Profiles").regex_edit, "^x")
+
+    def boom(*a):
+        raise OSError("disk full")
+    env.service.save = boom
+    assert not w.save()
+    assert "disk full" in w.status.text() and "#d9534f" in w.status.styleSheet()
+    assert w.dirty
+
+
+def test_partial_failure_resyncs_original_name(env):
+    w = env.win
+    edit(page(w, "Profiles").name_edit, "Renamed")
+    real = env.service.switch
+
+    def fail(name):
+        raise RuntimeError("load failed")
+    env.service.switch = fail
+    assert not w.save()
+    assert w.original_name == "Renamed" and w.dirty
+    env.service.switch = real
+    assert w.save()
+    assert w.original_name == "Renamed" and not w.dirty and env.library.has("Renamed")
+
+
+def test_select_unknown_profile_does_not_raise(env):
+    w = env.win
+    assert not w.select_profile("Nope")
+    assert "#d9534f" in w.status.styleSheet() and w.original_name == "World of Warcraft"
