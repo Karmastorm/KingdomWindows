@@ -12,6 +12,8 @@ from ...engine.events import CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED, PROFI
 from ...model.profile import Profile
 from ..tray import make_icon
 from .clients_page import ClientsPage
+from .hotkeys_page import HotkeysPage
+from .layout_page import LayoutPage
 from .options_page import OptionsPage
 from .profiles_page import ProfilesPage
 
@@ -63,6 +65,7 @@ class SettingsWindow(QWidget):
 
     def _build_pages(self) -> list[tuple[str, QWidget]]:
         return [("Profiles", ProfilesPage(self)), ("Clients", ClientsPage(self)),
+                ("Layout", LayoutPage(self)), ("Hotkeys", HotkeysPage(self)),
                 ("Options", OptionsPage(self))]
 
     # ---- dialog hooks (tests replace these on the instance) ---------------------

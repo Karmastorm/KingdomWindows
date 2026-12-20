@@ -35,7 +35,7 @@ def list_texts(lst):
 
 def test_opens_on_active_profile(env):
     w = env.win
-    assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Profiles", "Clients", "Options"]
+    assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Profiles", "Clients", "Layout", "Hotkeys", "Options"]
     assert w.original_name == "World of Warcraft" and not w.dirty
     p = page(w, "Profiles")
     assert list_texts(p.list) == ["World of Warcraft (active)", "EverQuest", "EVE Online"]
@@ -328,3 +328,81 @@ def test_clearing_exe_resets_launch_widgets(crowd):
     assert p.args_edit.text() == "" and p.dir_edit.text() == ""
     edit(p.exe_edit, r"D:\Wow.exe")
     assert w.draft.clients[1].launch.args == p.args_edit.text() == ""
+
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QFocusEvent, QKeyEvent
+from PySide6.QtWidgets import QApplication
+
+from kingdomwindows.model import presets
+from kingdomwindows.model.hotkey import MOD_CONTROL
+from support import M1
+
+
+def press(widget, key, mods, vk):
+    QApplication.sendEvent(widget, QKeyEvent(QEvent.Type.KeyPress, key, mods, 0, vk, 0))
+
+
+def focus(widget, on):
+    QApplication.sendEvent(widget, QFocusEvent(QEvent.Type.FocusIn if on else QEvent.Type.FocusOut))
+
+
+def test_layout_tab_edits_and_saves_in_place(env):
+    w = env.win
+    lp = page(w, "Layout")
+    assert len(lp.editor.get_layout().slots) == 5
+    session = env.runtime.session
+    lp.editor.apply_preset(presets.grid(M1, 2, 2))
+    assert len(w.draft.layout.slots) == 4 and w.dirty
+    assert w.save()
+    assert env.runtime.session is session                 # layout-only change: re-arranged in place
+    assert len(env.runtime.profile.layout.slots) == 4
+
+
+def test_hotkeys_tab_rows_and_capture(env):
+    w = env.win
+    hp = page(w, "Hotkeys")
+    assert list(hp.edits) == [f"client:{i}" for i in range(1, 6)] + \
+        ["cycle_next", "cycle_prev", "toggle_hover", "reapply_layout"]
+    assert hp.edits["client:1"].hotkey() == "Ctrl+F1"
+    press(hp.edits["reapply_layout"], Qt.Key.Key_R, Qt.KeyboardModifier.ControlModifier
+          | Qt.KeyboardModifier.AltModifier, 0x52)
+    assert w.draft.hotkeys.reapply_layout == "Ctrl+Alt+R" and w.dirty
+
+
+def test_hotkey_conflicts_show_in_red(env):
+    w = env.win
+    hp = page(w, "Hotkeys")
+    press(hp.edits["client:2"], Qt.Key.Key_F1, Qt.KeyboardModifier.ControlModifier, 0x70)
+    assert hp.problems["client:2"].text() == "same keys as Client 1"
+    assert "#d9534f" in hp.problems["client:2"].styleSheet()
+    assert hp.problems["client:1"].text() == ""
+
+
+def test_live_registration_failures_are_shown(qtbot, tmp_path):
+    s = build_service(tmp_path, deny={(MOD_CONTROL, 0x71)})
+    s.service.start()
+    w = SettingsWindow(s.service, s.fake)
+    qtbot.addWidget(w)
+    hp = page(w, "Hotkeys")
+    assert hp.problems["client:2"].text() == "already used by another program"
+    w.select_profile("EverQuest")                          # inactive profile: no live failures
+    assert hp.problems["client:2"].text() == ""
+
+
+def test_capturing_suspends_global_hotkeys(env):
+    hp = page(env.win, "Hotkeys")
+    assert len(env.reg.registered) == 8                   # 5 clients + 3 actions
+    focus(hp.edits["client:1"], True)
+    assert hp.captures == 1 and env.reg.registered == {}
+    focus(hp.edits["client:1"], False)
+    assert hp.captures == 0 and len(env.reg.registered) == 8
+    focus(hp.edits["client:3"], True)
+    env.win.ask_unsaved = lambda: "discard"
+    env.win.close()                                        # closing mid-capture restores hotkeys
+    assert len(env.reg.registered) == 8
+
+
+def test_adding_a_client_adds_a_hotkey_row(env):
+    page(env.win, "Clients").add_btn.click()
+    assert "client:6" in page(env.win, "Hotkeys").edits
