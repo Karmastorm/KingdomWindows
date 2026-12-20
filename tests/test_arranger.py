@@ -1,0 +1,131 @@
+from fakes import FakeWin32
+from kingdomwindows.engine.arranger import (WS_CAPTION, WS_THICKFRAME, Arranger, borderless_style,
+                                            client_title)
+from kingdomwindows.engine.events import (CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED, WARNING,
+                                          EventBus)
+from kingdomwindows.engine.session import Session
+from kingdomwindows.model import presets
+from kingdomwindows.model.geometry import Rect
+from support import M2, Recorder, make_profile
+
+MAIN = Rect(0, 0, 2560, 1080)
+S1 = Rect(0, 1080, 1280, 360)
+S2 = Rect(1280, 1080, 1280, 360)
+
+
+def setup(n_clients=3, n_windows=3, **opts):
+    fake, bus = FakeWin32(), EventBus()
+    session = Session(make_profile(n_clients, **opts))
+    arr = Arranger(fake, session, bus)
+    rec = Recorder(bus, CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED, WARNING)
+    for i in range(n_windows):
+        fake.add(101 + i)
+        arr.adopt(session.clients[i], fake.info(101 + i))
+    return fake, session, arr, rec
+
+
+def test_borderless_style_and_title():
+    style, ex = borderless_style(0x10CF0000, 0x100)
+    assert style & (WS_CAPTION | WS_THICKFRAME) == 0 and style & 0x10000000
+    assert ex == 0
+    assert client_title("Test", "Tank") == "Test - Tank"
+
+
+def test_adopt_places_renames_and_strips_borders():
+    fake, session, arr, rec = setup(n_windows=1)
+    cs = session.client(1)
+    assert (cs.hwnd, cs.slot, cs.orig_title) == (101, 0, "World of Warcraft")
+    assert cs.orig_style == (0x10CF0000, 0x100)
+    w = fake.windows[101]
+    assert w.rect == MAIN and w.title == "Test - Client 1" and w.style & WS_CAPTION == 0
+    assert rec.names() == [CLIENT_ADDED]
+
+
+def test_adopt_respects_options():
+    fake, session, arr, rec = setup(n_windows=1, borderless=False, rename_titles=False)
+    w = fake.windows[101]
+    assert w.title == "World of Warcraft" and w.style == 0x10CF0000
+
+
+def test_adopt_fills_slots_then_leaves_extras_unplaced():
+    fake, session, arr, rec = setup(n_clients=4, n_windows=4)
+    assert [c.slot for c in session.clients] == [0, 1, 2, None]
+    assert fake.windows[103].rect == S2
+    assert fake.windows[104].rect == Rect(50, 50, 800, 600)
+
+
+def test_swap_to_main_exchanges_slots_in_one_batch():
+    fake, session, arr, rec = setup()
+    fake.calls.clear()
+    arr.swap_to_main(session.client(3))
+    assert session.client(3).slot == 0 and session.client(1).slot == 2
+    assert fake.windows[103].rect == MAIN and fake.windows[101].rect == S2
+    assert [c[0] for c in fake.calls].count("move_many") == 1
+    assert rec.names()[-1] == LAYOUT_APPLIED
+
+
+def test_swap_when_already_main_does_nothing():
+    fake, session, arr, rec = setup()
+    fake.calls.clear()
+    arr.swap_to_main(session.client(1))
+    assert fake.calls == []
+
+
+def test_swap_into_empty_main():
+    fake, session, arr, rec = setup()
+    fake.close(101)
+    arr.forget(session.client(1))
+    arr.swap_to_main(session.client(2))
+    assert session.client(2).slot == 0 and fake.windows[102].rect == MAIN
+    assert session.occupant(1) is None
+
+
+def test_swap_unplaced_client_trades_rects_with_main():
+    fake, session, arr, rec = setup(n_clients=4, n_windows=4)
+    arr.swap_to_main(session.client(4))
+    assert session.client(4).slot == 0 and session.client(1).slot is None
+    assert fake.windows[104].rect == MAIN and fake.windows[101].rect == Rect(50, 50, 800, 600)
+
+
+def test_swap_restores_minimized_windows():
+    fake, session, arr, rec = setup()
+    fake.windows[102].minimized = True
+    arr.swap_to_main(session.client(2))
+    assert ("restore", 102) in fake.calls and not fake.windows[102].minimized
+
+
+def test_forget_keeps_slot_empty_and_remembers_it():
+    fake, session, arr, rec = setup()
+    cs = session.client(2)
+    arr.forget(cs)
+    assert (cs.hwnd, cs.slot, cs.last_slot) == (None, None, 1)
+    assert session.occupant(1) is None and rec.names()[-1] == CLIENT_REMOVED
+
+
+def test_apply_layout_moves_everything_back():
+    fake, session, arr, rec = setup()
+    fake.windows[102].rect = Rect(1, 1, 1, 1)
+    arr.apply_layout()
+    assert fake.windows[102].rect == S1 and rec.names()[-1] == LAYOUT_APPLIED
+
+
+def test_apply_layout_warns_about_missing_monitor():
+    fake, bus = FakeWin32(), EventBus()   # fake only has M1
+    session = Session(make_profile(2, layout=presets.grid(M2, 2, 1)))
+    arr = Arranger(fake, session, bus)
+    rec = Recorder(bus, WARNING)
+    for i in range(2):
+        fake.add(101 + i)
+        arr.adopt(session.clients[i], fake.info(101 + i))
+    arr.apply_layout()
+    assert fake.windows[101].rect == Rect(0, 0, 1280, 1440)
+    assert fake.windows[102].rect == Rect(1280, 0, 1280, 1440)
+    assert rec.names() == [WARNING] and "DISPLAY2" in rec.events[0][1]["text"]
+
+
+def test_release_all_restores_style_and_title():
+    fake, session, arr, rec = setup(n_windows=2)
+    arr.release_all()
+    for h in (101, 102):
+        assert fake.windows[h].style == 0x10CF0000 and fake.windows[h].exstyle == 0x100
+        assert fake.windows[h].title == "World of Warcraft"
