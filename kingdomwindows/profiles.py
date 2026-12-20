@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Callable
 
 from .model.geometry import MonitorInfo
@@ -14,17 +15,20 @@ class ProfileLibrary:
         self.store = store
         self._monitors = monitors
         self._profiles: list[Profile] = []
+        self._paths: list[Path] = []   # source file of each profile, parallel to _profiles
 
     # ---- reading ----------------------------------------------------------
     def load(self) -> list[str]:
-        profiles, warnings = self.store.load_or_create_profiles(self._monitors())
+        files, warnings = self.store.load_or_create_profile_files(self._monitors())
         self._profiles = []
-        for p in profiles:
+        self._paths = []
+        for path, p in files:
             if self._index(p.name) >= 0:
                 warnings.append(f"Profile name {p.name!r} is used by more than one file; "
                                 "only the first one was loaded.")
             else:
                 self._profiles.append(p)
+                self._paths.append(path)
         return warnings
 
     def names(self) -> list[str]:
@@ -58,6 +62,10 @@ class ProfileLibrary:
                 return f"A profile named {p.name!r} already exists."
             if self.store.profile_path(p.name).name.casefold() == file_key:
                 return f"{name!r} would be saved to the same file as {p.name!r}."
+        path = self.store.profile_path(name)
+        i = self._index(ignore) if ignore is not None else -1
+        if path.exists() and (i < 0 or self._paths[i] != path):
+            return f"A profile file named {path.name!r} already exists."
         return None
 
     def unique_name(self, base: str) -> str:
@@ -78,13 +86,16 @@ class ProfileLibrary:
             raise ValueError(problem)
         stored = copy.deepcopy(profile)
         self.store.save_profile(stored)
+        new_path = self.store.profile_path(stored.name)
         if i < 0:
             self._profiles.append(stored)
+            self._paths.append(new_path)
             return
-        old_name = self._profiles[i].name
-        if self.store.profile_path(old_name) != self.store.profile_path(stored.name):
-            self.store.delete_profile(old_name)
+        old_path = self._paths[i]
+        if old_path != new_path:
+            old_path.unlink(missing_ok=True)
         self._profiles[i] = stored
+        self._paths[i] = new_path
 
     def create(self) -> str:
         p = new_profile(self.unique_name("New profile"), self._monitors())
@@ -103,5 +114,6 @@ class ProfileLibrary:
             raise ValueError(f"There is no profile named {name!r}.")
         if len(self._profiles) == 1:
             raise ValueError("The last profile can't be deleted.")
-        self.store.delete_profile(self._profiles[i].name)
+        self._paths[i].unlink(missing_ok=True)
         del self._profiles[i]
+        del self._paths[i]

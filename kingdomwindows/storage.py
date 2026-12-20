@@ -66,24 +66,34 @@ class Store:
             return f"left in place (could not move: {e})"
         return f"moved to {bad.name}"
 
-    def load_profiles(self) -> tuple[list[Profile], list[str]]:
-        profiles: list[Profile] = []
+    def load_profile_files(self) -> tuple[list[tuple[Path, Profile]], list[str]]:
+        """Like load_profiles, but also returns the file each profile was read from."""
+        files: list[tuple[Path, Profile]] = []
         warnings: list[str] = []
         for path in sorted(self.profiles_dir.glob("*.json")):
             try:
-                profiles.append(profile_from_dict(json.loads(path.read_text(encoding="utf-8-sig"))))
+                files.append((path, profile_from_dict(json.loads(path.read_text(encoding="utf-8-sig")))))
             except (ValueError, OSError) as e:   # JSONDecodeError and UnicodeDecodeError are ValueErrors
                 bad = self._quarantine(path)
                 warnings.append(f"Profile {path.name} is invalid ({e}); {bad}")
-        return profiles, warnings
+        return files, warnings
+
+    def load_profiles(self) -> tuple[list[Profile], list[str]]:
+        files, warnings = self.load_profile_files()
+        return [p for _, p in files], warnings
+
+    def load_or_create_profile_files(self, monitors: list[MonitorInfo]
+                                     ) -> tuple[list[tuple[Path, Profile]], list[str]]:
+        files, warnings = self.load_profile_files()
+        if not files:
+            for p in default_profiles(monitors):
+                self.save_profile(p)
+                files.append((self.profile_path(p.name), p))
+        return files, warnings
 
     def load_or_create_profiles(self, monitors: list[MonitorInfo]) -> tuple[list[Profile], list[str]]:
-        profiles, warnings = self.load_profiles()
-        if not profiles:
-            profiles = default_profiles(monitors)
-            for p in profiles:
-                self.save_profile(p)
-        return profiles, warnings
+        files, warnings = self.load_or_create_profile_files(monitors)
+        return [p for _, p in files], warnings
 
     def load_settings(self) -> tuple[Settings, list[str]]:
         if not self.settings_path.exists():
