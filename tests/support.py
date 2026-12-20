@@ -18,3 +18,15 @@ def make_profile(n_clients=3, layout=None, **options) -> Profile:
         layout=layout or presets.main_plus_strip(M1, "bottom", 2, 0.25),
         options=ProfileOptions(**options),
     )
+
+
+class Recorder:
+    """Records bus events as (name, payload) tuples."""
+
+    def __init__(self, bus, *names):
+        self.events: list[tuple[str, dict]] = []
+        for name in names:
+            bus.subscribe(name, lambda _name=name, **payload: self.events.append((_name, payload)))
+
+    def names(self) -> list[str]:
+        return [n for n, _ in self.events]
