@@ -6,12 +6,24 @@ from kingdomwindows.storage import Store
 pytestmark = pytest.mark.integration
 
 
-def test_controller_starts_with_default_profiles(qtbot, tmp_path, qapp):
+def safe_store(tmp_path):
+    """A Store whose profiles match no real process, so tests never adopt or move running games."""
+    from kingdomwindows.model.profile import default_profiles
+    from kingdomwindows.win32.api import RealWinAPI
+
     store = Store(tmp_path)
     store.ensure()
+    for p in default_profiles(RealWinAPI().monitors()):
+        p.match.process_names = ["kw-smoke-test-no-such-game.exe"]
+        store.save_profile(p)
+    return store
+
+
+def test_controller_starts_with_default_profiles(qtbot, tmp_path, qapp):
+    store = safe_store(tmp_path)
     ctl = AppController(qapp, store)
     try:
-        assert ctl.runtime.profile.name == "World of Warcraft"
+        assert ctl.runtime.profile.name == ctl.profiles[0].name
         assert (tmp_path / "settings.json").exists()
         ctl.switch_profile("EverQuest")
         assert ctl.runtime.profile.name == "EverQuest"
@@ -28,8 +40,7 @@ def test_wm_hotkey_reaches_hotkey_service(qtbot, tmp_path, qapp):
 
     user32 = ctypes.WinDLL("user32")
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-    store = Store(tmp_path)
-    store.ensure()
+    store = safe_store(tmp_path)
     ctl = AppController(qapp, store)
     try:
         got = []
@@ -43,8 +54,7 @@ def test_wm_hotkey_reaches_hotkey_service(qtbot, tmp_path, qapp):
 def test_settings_quarantine_warning_reaches_tray(qtbot, tmp_path, qapp, monkeypatch):
     from kingdomwindows.ui.tray import Tray
 
-    store = Store(tmp_path)
-    store.ensure()
+    store = safe_store(tmp_path)
     (tmp_path / "settings.json").write_text("{not json", encoding="utf-8")
     settings, warnings = store.load_settings()  # what main() does, once
     assert warnings
@@ -55,3 +65,33 @@ def test_settings_quarantine_warning_reaches_tray(qtbot, tmp_path, qapp, monkeyp
         assert any(w in notes for w in warnings)
     finally:
         ctl.shutdown()
+
+
+def test_queued_launches_are_cancelled_on_profile_switch(qtbot, tmp_path, qapp):
+    store = safe_store(tmp_path)
+    ctl = AppController(qapp, store)
+    try:
+        launched = []
+        ctl.runtime.launch_queue = lambda: [1, 2]
+        ctl.runtime.launch_client = lambda number: launched.append(number) or True
+        ctl.runtime.profile.options.launch_delay_s = 0.05
+        ctl.launch_all()
+        ctl.switch_profile("EverQuest")
+        qtbot.wait(300)
+        assert launched == []
+    finally:
+        ctl.shutdown()
+
+
+def test_shutdown_continues_after_a_failing_step(qtbot, tmp_path, qapp):
+    store = safe_store(tmp_path)
+    ctl = AppController(qapp, store)
+    hidden = []
+
+    def boom():
+        raise RuntimeError("boom")
+    ctl.runtime.shutdown_profile = boom
+    ctl.overlay.close_all = boom
+    ctl.tray.icon.hide = lambda: hidden.append(True)
+    ctl.shutdown()
+    assert hidden == [True] and not ctl.poll_timer.isActive()

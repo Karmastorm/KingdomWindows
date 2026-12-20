@@ -51,6 +51,7 @@ class AppController:
         if settings is None:
             settings, settings_warnings = store.load_settings()
         self.settings = settings
+        self._launch_generation = 0
         warnings = settings_warnings or []
         self.profiles, profile_warnings = store.load_or_create_profiles(self.api.monitors())
         self.tray = Tray(self)
@@ -70,6 +71,7 @@ class AppController:
 
     # ---- profile management ----
     def switch_profile(self, name: str) -> None:
+        self._launch_generation += 1   # cancels launches queued for the previous profile
         profile = next((p for p in self.profiles if p.name == name), self.profiles[0])
         failures = self.runtime.load(profile)
         self.settings.last_profile = profile.name
@@ -96,7 +98,12 @@ class AppController:
             return
         delay_ms = int(self.runtime.profile.options.launch_delay_s * 1000)
         for i, number in enumerate(queue):
-            QTimer.singleShot(i * delay_ms, partial(self.runtime.launch_client, number))
+            QTimer.singleShot(i * delay_ms, partial(self._launch_queued, self._launch_generation, number))
+
+    def _launch_queued(self, generation: int, number: int) -> None:
+        if generation != self._launch_generation:   # profile switched / shut down since queueing
+            return
+        self.runtime.launch_client(number)
 
     def reapply(self) -> None:
         if self.runtime.actions:
@@ -121,11 +128,16 @@ class AppController:
         self.app.quit()
 
     def shutdown(self) -> None:
-        self.poll_timer.stop()
-        self.hover_timer.stop()
-        self.runtime.shutdown_profile()
-        self.overlay.close_all()
-        self.tray.icon.hide()
+        self._launch_generation += 1
+        for step, fn in (("stop poll timer", self.poll_timer.stop),
+                         ("stop hover timer", self.hover_timer.stop),
+                         ("release profile", self.runtime.shutdown_profile),
+                         ("close overlays", self.overlay.close_all),
+                         ("hide tray", self.tray.icon.hide)):
+            try:
+                fn()
+            except Exception:
+                log.exception("shutdown step failed: %s", step)
 
     # ---- callbacks ----
     def _on_hotkey(self, hotkey_id: int) -> None:
@@ -157,21 +169,26 @@ def _acquire_single_instance() -> QLocalServer | None:
     return server
 
 
+def _on_second_instance(server: QLocalServer, ctl: AppController) -> None:
+    sock = server.nextPendingConnection()
+    if sock is not None:
+        sock.deleteLater()
+    ctl.tray.notify("KingdomWindows", "KingdomWindows is already running (see the tray icon).")
+
+
 def main() -> int:
     store = Store(Store.default_root())
     store.ensure()
-    settings, settings_warnings = store.load_settings()
-    setup_logging(store, settings.log_level)
     app = QApplication(sys.argv)
     app.setApplicationName("KingdomWindows")
     app.setQuitOnLastWindowClosed(False)
-    server = _acquire_single_instance()
+    server = _acquire_single_instance()   # before touching config: a 2nd launch must not quarantine files
     if server is None:
-        log.info("another instance is running; exiting")
         return 0
+    settings, settings_warnings = store.load_settings()
+    setup_logging(store, settings.log_level)
     ctl = AppController(app, store, settings=settings, settings_warnings=settings_warnings)
-    server.newConnection.connect(lambda: ctl.tray.notify(
-        "KingdomWindows", "KingdomWindows is already running (see the tray icon)."))
+    server.newConnection.connect(lambda: _on_second_instance(server, ctl))
     sys.excepthook = ctl.handle_exception
     app.aboutToQuit.connect(ctl.shutdown)
     return app.exec()
