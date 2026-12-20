@@ -13,7 +13,6 @@ class HotkeysPage(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
-        self.active = False
         self.captures = 0
         self.edits: dict[str, HotkeyEdit] = {}
         self.problems: dict[str, QLabel] = {}
@@ -31,8 +30,11 @@ class HotkeysPage(QWidget):
         root.addWidget(scroll, 1)
 
     # ---- page protocol ----------------------------------------------------------------
+    @property
+    def active(self) -> bool:
+        return self.window.is_active        # live: the active profile can change outside the window
+
     def load(self, profile, active: bool) -> None:
-        self.active = active
         self._build_rows()
 
     def draft_changed(self) -> None:

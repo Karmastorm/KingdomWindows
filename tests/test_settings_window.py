@@ -406,3 +406,48 @@ def test_capturing_suspends_global_hotkeys(env):
 def test_adding_a_client_adds_a_hotkey_row(env):
     page(env.win, "Clients").add_btn.click()
     assert "client:6" in page(env.win, "Hotkeys").edits
+
+
+# ---- final review fixes --------------------------------------------------------------
+
+def test_active_change_outside_the_window_updates_clients_page(crowd, qtbot):
+    p, w = crowd.page, crowd.win
+    p.table.selectRow(0)
+    assert p.assign_btn.isEnabled()
+    p.assign_btn.click()
+    assert p.picker.active
+    crowd.service.switch("EverQuest")                    # tray Profile menu, from outside
+    assert w.original_name == "World of Warcraft" and not w.is_active
+    assert not p.picker.active and not p.cancel_btn.isVisibleTo(w)
+    assert not p.assign_btn.isEnabled()
+    assert {cell(p.table, r, 3) for r in range(p.table.rowCount())} == {"—"}
+    assert p.unplaced.count() == 0
+    crowd.service.switch("World of Warcraft")            # and back
+    assert w.is_active and p.assign_btn.isEnabled()
+    assert cell(p.table, 0, 3) != "—"
+
+
+def test_edited_profile_becoming_active_outside_enables_assign(crowd):
+    w, p = crowd.win, crowd.page
+    w.select_profile("EverQuest")
+    assert not p.assign_btn.isEnabled()
+    crowd.service.switch("EverQuest")
+    assert w.is_active and p.assign_btn.isEnabled()
+
+
+def test_hotkeys_page_follows_the_active_profile(crowd):
+    hp = page(crowd.win, "Hotkeys")
+    assert hp.active
+    crowd.service.switch("EverQuest")
+    assert not hp.active
+
+
+def test_assign_targets_the_row_selected_when_the_pick_started(crowd):
+    p = crowd.page
+    before = crowd.runtime.session.clients[1].hwnd
+    p.table.selectRow(0)
+    p.assign_btn.click()
+    p.table.selectRow(1)                                 # user clicks elsewhere meanwhile
+    p._picked(106)
+    assert crowd.runtime.session.clients[0].hwnd == 106
+    assert crowd.runtime.session.clients[1].hwnd == before

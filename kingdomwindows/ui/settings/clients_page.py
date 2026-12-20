@@ -15,7 +15,6 @@ class ClientsPage(QWidget):
     def __init__(self, window):
         super().__init__()
         self.window = window
-        self.active = False
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -39,6 +38,7 @@ class ClientsPage(QWidget):
         self.dir_edit = QLineEdit()
         self.unplaced = QListWidget()
         self.unplaced.setMaximumHeight(90)
+        self._pick_row = -1
         self.picker = WindowPicker(window.api, ignore=self._is_ours, parent=self)
 
         buttons = QHBoxLayout()
@@ -78,9 +78,12 @@ class ClientsPage(QWidget):
         self.dir_edit.textEdited.connect(lambda t: self._edit_launch("working_dir", t))
 
     # ---- page protocol ----------------------------------------------------------------
+    @property
+    def active(self) -> bool:
+        return self.window.is_active        # live: the active profile can change outside the window
+
     def load(self, profile, active: bool) -> None:
         self.shutdown()     # a pick in flight belongs to the previous draft/profile
-        self.active = active
         row = max(0, min(self.selected_row(), len(profile.clients) - 1))
         self._fill_table()
         self.table.selectRow(row)
@@ -98,6 +101,9 @@ class ClientsPage(QWidget):
 
     def draft_changed(self) -> None:
         self._sync_buttons()
+
+    def active_changed(self) -> None:
+        self.shutdown()     # a pick in flight targeted the previous active profile
 
     def shutdown(self) -> None:
         if self.picker.active:
@@ -228,6 +234,7 @@ class ClientsPage(QWidget):
         c = self._client()
         if c is None:
             return
+        self._pick_row = self.selected_row()
         self.picker.start()
         self.cancel_btn.show()
         self._sync_buttons()
@@ -240,8 +247,8 @@ class ClientsPage(QWidget):
 
     def _picked(self, hwnd: int) -> None:
         self._end_assign()
-        row = self.selected_row()
-        if row < 0:
+        row = self._pick_row                # the row the pick started on, not the current selection
+        if not 0 <= row < len(self.window.draft.clients):
             return
         message = self.window.run(self.window.service.assign, row + 1, hwnd)
         if message:

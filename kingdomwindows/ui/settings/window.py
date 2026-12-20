@@ -35,6 +35,7 @@ class SettingsWindow(QWidget):
         self.dirty = False
         self._busy = False                  # our own service call is running: skip live refresh
         self._closed = False
+        self._was_active = False            # is_active as the pages last saw it
 
         self.tabs = QTabWidget()
         self.pages = self._build_pages()
@@ -114,6 +115,7 @@ class SettingsWindow(QWidget):
         return answer == "discard"
 
     def _load_pages(self) -> None:
+        self._was_active = self.is_active
         for _title, page in self.pages:
             page.load(self.draft, self.is_active)
         self._update_buttons()
@@ -195,6 +197,11 @@ class SettingsWindow(QWidget):
             self.select_profile(self.service.active_name or names[0], force=True)
             self.show_status(f"Profile '{gone}' no longer exists.", error=True)
             return
+        if self.is_active != self._was_active:      # switched from the tray, reload, failed switch…
+            self._was_active = self.is_active
+            for _title, page in self.pages:
+                if hasattr(page, "active_changed"):
+                    page.active_changed()
         for _title, page in self.pages:
             if hasattr(page, "refresh_live"):
                 page.refresh_live()
