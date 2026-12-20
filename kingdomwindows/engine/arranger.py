@@ -96,9 +96,9 @@ class Arranger:
             return
         res = self._resolved()
         old = self.session.main_client()
+        self._prepare(cs)   # restore first: a minimized window's rect is off-screen
         old_target = res.rects[cs.slot] if cs.slot is not None else self.api.get_rect(cs.hwnd)
         moves: list[tuple[int, Rect]] = []
-        self._prepare(cs)
         if old is not None:
             self._prepare(old)
             old.slot = cs.slot

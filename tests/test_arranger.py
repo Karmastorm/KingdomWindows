@@ -94,6 +94,24 @@ def test_swap_restores_minimized_windows():
     assert ("restore", 102) in fake.calls and not fake.windows[102].minimized
 
 
+def test_swap_unplaced_minimized_client_restores_before_reading_rect():
+    fake, session, arr, rec = setup(n_clients=4, n_windows=4)
+    # Windows parks minimized windows off-screen; restoring brings back the real rect.
+    fake.windows[104].minimized = True
+    fake.windows[104].rect = Rect(-32000, -32000, 160, 28)
+    orig_restore = fake.restore
+
+    def restore(hwnd):
+        orig_restore(hwnd)
+        if hwnd == 104:
+            fake.windows[104].rect = Rect(50, 50, 800, 600)
+
+    fake.restore = restore
+    arr.swap_to_main(session.client(4))
+    assert fake.windows[101].rect == Rect(50, 50, 800, 600)
+    assert fake.windows[104].rect == MAIN
+
+
 def test_forget_keeps_slot_empty_and_remembers_it():
     fake, session, arr, rec = setup()
     cs = session.client(2)
