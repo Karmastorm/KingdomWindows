@@ -59,3 +59,9 @@ def test_monitors_and_misc():
     assert isinstance(api.cursor_pos(), tuple) and isinstance(api.mouse_buttons_down(), bool)
     assert api.process_elevated(os.getpid()) == api.self_elevated()
     assert api.is_window(0) is False
+
+
+def test_is_maximized_false_for_normal_window(tk_window):
+    from kingdomwindows.win32.api import RealWinAPI
+    _top, hwnd = tk_window
+    assert RealWinAPI().is_maximized(hwnd) is False

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 from ctypes import wintypes
 
 from ..engine.ports import WindowInfo
 from ..model.geometry import MonitorInfo, Rect
+
+log = logging.getLogger(__name__)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -164,9 +167,16 @@ class RealWinAPI:
             if hdwp:
                 hdwp = DeferWindowPos(hdwp, hwnd, None, r.x, r.y, r.w, r.h, flags)
         if hdwp and EndDeferWindowPos(hdwp):
+            # Windows moved across monitors with different DPI can be rescaled in transit:
+            # set twice, i.e. re-place any window whose rect is not the target.
+            for hwnd, r in moves:
+                if self.get_rect(hwnd) != r and not SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, flags):
+                    log.debug("SetWindowPos(%s) failed: error %s", hwnd, ctypes.get_last_error())
             return
+        log.debug("deferred window move failed: error %s; moving one at a time", ctypes.get_last_error())
         for hwnd, r in moves:   # fallback: one at a time
-            SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, flags)
+            if not SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, flags):
+                log.debug("SetWindowPos(%s) failed: error %s", hwnd, ctypes.get_last_error())
 
     def is_minimized(self, hwnd: int) -> bool:
         return bool(IsIconic(hwnd))
@@ -182,10 +192,14 @@ class RealWinAPI:
                 GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF)
 
     def set_style(self, hwnd: int, style: int, exstyle: int) -> None:
+        ctypes.set_last_error(0)
         SetWindowLongPtrW(hwnd, GWL_STYLE, style)
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exstyle)
-        SetWindowPos(hwnd, None, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+        if ctypes.get_last_error():
+            log.debug("SetWindowLongPtrW(%s) failed: error %s", hwnd, ctypes.get_last_error())
+        if not SetWindowPos(hwnd, None, 0, 0, 0, 0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED):
+            log.debug("SetWindowPos(%s, FRAMECHANGED) failed: error %s", hwnd, ctypes.get_last_error())
 
     def get_title(self, hwnd: int) -> str:
         n = GetWindowTextLengthW(hwnd)
@@ -198,8 +212,9 @@ class RealWinAPI:
     def set_title(self, hwnd: int, title: str) -> None:
         buf = ctypes.create_unicode_buffer(title)
         result = ctypes.c_size_t()
-        SendMessageTimeoutW(hwnd, WM_SETTEXT, 0, ctypes.addressof(buf), SMTO_ABORTIFHUNG, 500,
-                            ctypes.byref(result))
+        if not SendMessageTimeoutW(hwnd, WM_SETTEXT, 0, ctypes.addressof(buf), SMTO_ABORTIFHUNG, 500,
+                                   ctypes.byref(result)):
+            log.debug("WM_SETTEXT(%s) failed or timed out: error %s", hwnd, ctypes.get_last_error())
 
     # ---- focus ----
     def foreground(self) -> int:
