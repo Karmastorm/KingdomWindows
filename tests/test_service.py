@@ -101,3 +101,28 @@ def test_runtime_passthroughs(tmp_path):
     assert s.reg.registered == {}
     s.service.resume_hotkeys()
     assert len(s.reg.registered) == 7                  # 5 clients + 3 actions - 1 denied
+
+
+def test_switch_failure_still_emits_profiles_changed_and_propagates(tmp_path, monkeypatch):
+    s = started(tmp_path)
+    s.rec.events.clear()
+
+    def boom(profile):
+        s.runtime.profile = None
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(s.runtime, "load", boom)
+    try:
+        s.service.switch("EverQuest")
+        raised = False
+    except RuntimeError:
+        raised = True
+    assert raised
+    assert s.rec.events[-1][1]["active"] == ""
+    assert s.settings.last_profile == "World of Warcraft"
+
+
+def test_delete_active_profile_by_differently_cased_name(tmp_path):
+    s = started(tmp_path)
+    s.service.delete("world of warcraft")
+    assert s.service.active_name == "EverQuest"

@@ -51,10 +51,12 @@ class KingdomService:
     def switch(self, name: str) -> list[str]:
         names = self.library.names()
         target = next((n for n in names if n.casefold() == name.casefold()), names[0])
-        failures = self.runtime.load(self.library.get(target))
-        self.settings.last_profile = target
-        self.store.save_settings(self.settings)
-        self._changed()
+        try:
+            failures = self.runtime.load(self.library.get(target))
+            self.settings.last_profile = target
+            self.store.save_settings(self.settings)
+        finally:
+            self._changed()
         return failures
 
     # ---- profile management -------------------------------------------------
@@ -69,7 +71,7 @@ class KingdomService:
         return new
 
     def delete(self, name: str) -> list[str]:
-        was_active = name == self.active_name
+        was_active = bool(name) and name.casefold() == self.active_name.casefold()
         self.library.delete(name)
         if was_active:
             return self.switch(self.library.names()[0])
@@ -79,7 +81,7 @@ class KingdomService:
     def save(self, draft: Profile, original_name: str) -> list[str]:
         """Save a profile edited in Settings. If it is the active profile, the change takes effect
         now: a layout-only change re-arranges in place, anything else reloads the profile."""
-        was_active = bool(original_name) and original_name == self.active_name
+        was_active = bool(original_name) and original_name.casefold() == self.active_name.casefold()
         before = self.library.get(original_name) if self.library.has(original_name) else None
         self.library.save(draft, original_name)
         if not was_active:
