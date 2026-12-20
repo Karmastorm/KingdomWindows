@@ -47,6 +47,9 @@ class Store:
     def save_settings(self, s: Settings) -> None:
         self._write_json(self.settings_path, settings_to_dict(s))
 
+    def delete_profile(self, name: str) -> None:
+        self.profile_path(name).unlink(missing_ok=True)
+
     # ---- reading -------------------------------------------------------
     @staticmethod
     def _quarantine(path: Path) -> str:

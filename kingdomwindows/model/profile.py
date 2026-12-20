@@ -198,6 +198,13 @@ def _clients(n: int) -> list[ClientDef]:
     return [ClientDef(f"Client {i}") for i in range(1, n + 1)]
 
 
+def new_profile(name: str, monitors: list[MonitorInfo]) -> Profile:
+    """Starting point for a profile made in Settings: edit the match rule and clients from here."""
+    primary = next((m for m in monitors if m.primary), monitors[0])
+    return Profile(name, MatchRule(["game.exe"]), _clients(4),
+                   presets.main_plus_strip(primary, "bottom", 3, 0.25))
+
+
 def default_profiles(monitors: list[MonitorInfo]) -> list[Profile]:
     primary = next((m for m in monitors if m.primary), monitors[0])
     second = next((m for m in monitors if m is not primary), None)
