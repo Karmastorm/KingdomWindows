@@ -52,6 +52,12 @@ def test_resize_slot_min_size_aspect_and_monitor_cap():
         Rect(1280, 1080, 640, 360)
 
 
+def test_resize_slot_aspect_lock_when_right_edge_caps_width():
+    r = resize_slot(Rect(2000, 100, 400, 300), 1000, 0, M1, [], aspect=16 / 9)
+    assert r == Rect(2000, 100, 560, 315)
+    assert abs(r.w / r.h - 16 / 9) < 0.01
+
+
 def test_scene_rect_and_place_slot():
     slot = Slot(M2.id, Rect(10, 20, 100, 100))
     assert slot_scene_rect(slot, [M1, M2]) == Rect(2570, 20, 100, 100)

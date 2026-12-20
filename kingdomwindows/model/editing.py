@@ -77,14 +77,14 @@ def resize_slot(start: Rect, dx: int, dy: int, monitor: MonitorInfo, others: lis
     """Drag the bottom-right handle by (dx, dy). The top-left corner never moves."""
     rect = Rect(start.x, start.y, max(MIN_SIZE, start.w + dx), max(MIN_SIZE, start.h + dy))
     rect = snap_resize(rect, others + [monitor.rect])
-    w, h = rect.w, rect.h
+    max_w, max_h = monitor.rect.right - start.x, monitor.rect.bottom - start.y
+    w, h = min(rect.w, max_w), min(rect.h, max_h)
     if aspect:
         h = max(1, round(w / aspect))
-    max_w, max_h = monitor.rect.right - start.x, monitor.rect.bottom - start.y
-    if aspect and h > max_h:
-        h = max_h
-        w = round(h * aspect)
-    return clamp_into(Rect(start.x, start.y, min(w, max_w), min(h, max_h)), monitor.rect)
+        if h > max_h:
+            h = max_h
+            w = round(h * aspect)
+    return clamp_into(Rect(start.x, start.y, w, h), monitor.rect)
 
 
 def slot_scene_rect(slot: Slot, monitors: list[MonitorInfo]) -> Rect | None:
