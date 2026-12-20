@@ -1,0 +1,99 @@
+"""Runtime: builds and owns the engine objects for the active profile. Qt-free."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+from .engine.actions import Actions
+from .engine.arranger import Arranger
+from .engine.events import FOCUS_CHANGED, PROFILE_LOADED, EventBus
+from .engine.focus import FocusController
+from .engine.hover import HoverLogic, HoverWatcher
+from .engine.ports import WinAPI
+from .engine.session import Session
+from .engine.tracker import ClientTracker
+from .input.hotkey_service import HotkeyRegistrar, HotkeyService
+from .model.geometry import Rect
+from .model.profile import LaunchSpec, Profile
+
+
+@dataclass(frozen=True)
+class SlotView:
+    rect: Rect      # screen rect, physical pixels
+    number: int
+    name: str
+    active: bool    # this client has keyboard focus
+
+
+class Runtime:
+    def __init__(self, api: WinAPI, bus: EventBus, launcher: Callable[[LaunchSpec], int],
+                 registrar: HotkeyRegistrar | None = None, clock: Callable[[], float] | None = None):
+        self.api = api
+        self.bus = bus
+        self.launcher = launcher
+        self.clock = clock or (lambda: time.monotonic() * 1000.0)
+        self.hotkeys = HotkeyService(registrar) if registrar is not None else None
+        self.profile: Profile | None = None
+        self.session: Session | None = None
+        self.arranger: Arranger | None = None
+        self.tracker: ClientTracker | None = None
+        self.actions: Actions | None = None
+        self.hover_logic: HoverLogic | None = None
+        self._watcher: HoverWatcher | None = None
+        self._last_fg = 0
+        bus.subscribe(FOCUS_CHANGED, self._on_focus_changed)
+
+    def _on_focus_changed(self, hwnd: int) -> None:
+        self._last_fg = hwnd
+
+    def load(self, profile: Profile) -> list[str]:
+        self.shutdown_profile()
+        self.profile = profile
+        self.session = Session(profile)
+        self.arranger = Arranger(self.api, self.session, self.bus)
+        focus = FocusController(self.api, self.bus)
+        opts = profile.options
+        self.hover_logic = HoverLogic(opts.hover_delay_ms, opts.hover_only_when_game_foreground,
+                                      enabled=opts.hover_enabled)
+        self._watcher = HoverWatcher(self.api, self.session, focus, self.hover_logic, self.clock)
+        self.tracker = ClientTracker(self.api, self.session, self.arranger, self.bus, self.launcher)
+        self.actions = Actions(self.session, self.arranger, focus, self.hover_logic, self.api, self.bus)
+        failures = (self.hotkeys.bind(profile.hotkeys, self.actions, len(profile.clients))
+                    if self.hotkeys else [])
+        self.poll()
+        self.bus.emit(PROFILE_LOADED, profile=profile)
+        return failures
+
+    def shutdown_profile(self) -> None:
+        if self.hotkeys:
+            self.hotkeys.clear()
+        if self.arranger:
+            self.arranger.release_all()
+        self.profile = self.session = self.arranger = self.tracker = None
+        self.actions = self.hover_logic = self._watcher = None
+
+    def poll(self) -> None:
+        if self.tracker:
+            self.tracker.poll()
+
+    def hover_tick(self) -> None:
+        if self._watcher:
+            self._watcher.tick()
+        fg = self.api.foreground()
+        if fg != self._last_fg:
+            self.bus.emit(FOCUS_CHANGED, hwnd=fg)
+
+    def slot_views(self) -> list[SlotView]:
+        if not self.session or not self.arranger:
+            return []
+        rects = self.arranger.screen_rects()
+        fg = self.api.foreground()
+        return [SlotView(rects[cs.slot], cs.number, cs.name, cs.hwnd == fg)
+                for cs in self.session.running() if cs.slot is not None]
+
+    def launch_queue(self) -> list[int]:
+        return self.tracker.launchable() if self.tracker else []
+
+    def launch_client(self, number: int) -> bool:
+        return self.tracker.launch_client(number) if self.tracker else False
