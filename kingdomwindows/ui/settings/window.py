@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QT
 from ...engine.events import CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_APPLIED, PROFILES_CHANGED
 from ...model.profile import Profile
 from ..tray import make_icon
+from .clients_page import ClientsPage
 from .options_page import OptionsPage
 from .profiles_page import ProfilesPage
 
@@ -61,7 +62,8 @@ class SettingsWindow(QWidget):
         self.select_profile(self.service.active_name or self.service.names()[0], force=True)
 
     def _build_pages(self) -> list[tuple[str, QWidget]]:
-        return [("Profiles", ProfilesPage(self)), ("Options", OptionsPage(self))]
+        return [("Profiles", ProfilesPage(self)), ("Clients", ClientsPage(self)),
+                ("Options", OptionsPage(self))]
 
     # ---- dialog hooks (tests replace these on the instance) ---------------------
     def ask_unsaved(self) -> str:

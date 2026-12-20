@@ -35,7 +35,7 @@ def list_texts(lst):
 
 def test_opens_on_active_profile(env):
     w = env.win
-    assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Profiles", "Options"]
+    assert [w.tabs.tabText(i) for i in range(w.tabs.count())] == ["Profiles", "Clients", "Options"]
     assert w.original_name == "World of Warcraft" and not w.dirty
     p = page(w, "Profiles")
     assert list_texts(p.list) == ["World of Warcraft (active)", "EverQuest", "EVE Online"]
@@ -192,3 +192,112 @@ def test_select_unknown_profile_does_not_raise(env):
     w = env.win
     assert not w.select_profile("Nope")
     assert "#d9534f" in w.status.styleSheet() and w.original_name == "World of Warcraft"
+
+
+@pytest.fixture
+def crowd(qtbot, tmp_path):
+    """WoW active with 6 game windows: 5 clients placed, window 106 unplaced (topmost)."""
+    s = build_service(tmp_path)
+    for hwnd in range(101, 107):
+        s.fake.add(hwnd)
+    s.service.start()
+    w = SettingsWindow(s.service, s.fake)
+    qtbot.addWidget(w)
+    w.ask_unsaved = lambda: "discard"
+    s.win, s.page = w, page(w, "Clients")
+    w.tabs.setCurrentWidget(s.page)
+    return s
+
+
+def cell(table, row, col):
+    return table.item(row, col).text()
+
+
+def test_clients_table_shows_live_status(crowd):
+    p = crowd.page
+    assert p.table.rowCount() == 5
+    assert [cell(p.table, r, 3) for r in range(5)] == ["Main slot", "Slot 2", "Slot 3", "Slot 4", "Slot 5"]
+    assert p.unplaced.count() == 1 and "(106)" in p.unplaced.item(0).text()
+    crowd.fake.close(102)
+    crowd.runtime.poll()            # client 2 frees up, adopts window 106; events refresh the page
+    assert crowd.runtime.session.clients[1].hwnd == 106
+    assert cell(p.table, 1, 3) == "Slot 2" and p.unplaced.count() == 0
+    crowd.fake.close(106)
+    crowd.runtime.poll()
+    assert cell(p.table, 1, 3) == "Not running"
+
+
+def test_inactive_profile_has_no_live_status(crowd):
+    crowd.win.select_profile("EverQuest")
+    p = crowd.page
+    assert {cell(p.table, r, 3) for r in range(p.table.rowCount())} == {"—"}
+    assert p.unplaced.count() == 0 and not p.assign_btn.isEnabled()
+
+
+def test_editing_a_client(crowd):
+    p, w = crowd.page, crowd.win
+    p.table.selectRow(1)
+    edit(p.name_edit, "Healer")
+    edit(p.char_edit, "Mira")
+    assert (w.draft.clients[1].name, w.draft.clients[1].character) == ("Healer", "Mira")
+    assert cell(p.table, 1, 1) == "Healer" and w.dirty
+    assert not p.args_edit.isEnabled()
+    edit(p.exe_edit, r"C:\Games\Wow.exe")
+    edit(p.args_edit, "-console")
+    assert w.draft.clients[1].launch.exe_path == r"C:\Games\Wow.exe"
+    assert w.draft.clients[1].launch.args == "-console"
+    edit(p.exe_edit, "")
+    assert w.draft.clients[1].launch is None
+    p.ask_exe = lambda: r"D:\Wow\Wow.exe"
+    p.browse_btn.click()
+    assert p.exe_edit.text() == r"D:\Wow\Wow.exe" == w.draft.clients[1].launch.exe_path
+
+
+def test_add_and_remove_clients(crowd):
+    p, w = crowd.page, crowd.win
+    p.add_btn.click()
+    assert len(w.draft.clients) == 6 and w.draft.clients[5].name == "Client 6"
+    assert p.selected_row() == 5
+    p.remove_btn.click()
+    assert len(w.draft.clients) == 5
+    w.draft.clients[1:] = []
+    p.load(w.draft, True)
+    p.table.selectRow(0)
+    p.remove_btn.click()
+    assert len(w.draft.clients) == 1 and "at least one client" in w.status.text()
+
+
+def test_assign_is_only_possible_for_the_active_saved_profile(crowd):
+    p = crowd.page
+    p.table.selectRow(0)
+    assert p.assign_btn.isEnabled()
+    edit(p.name_edit, "Tank")
+    assert not p.assign_btn.isEnabled()
+
+
+def test_click_to_assign(crowd, qtbot):
+    p = crowd.page
+    p.table.selectRow(0)
+    p.assign_btn.click()
+    assert p.picker.active and p.cancel_btn.isVisibleTo(crowd.win)
+    assert "Click the game window" in crowd.win.status.text()
+    crowd.fake.cursor = (100, 100)                       # window 106 is topmost there
+    crowd.fake.buttons = True
+    qtbot.wait(100)
+    crowd.fake.buttons = False
+    qtbot.waitUntil(lambda: not p.picker.active, timeout=2000)
+    assert crowd.runtime.session.clients[0].hwnd == 106
+    assert crowd.win.status.text() == "Window assigned to Client 1."
+    assert not p.cancel_btn.isVisibleTo(crowd.win)
+
+
+def test_assign_cancel_and_rejection(crowd):
+    p = crowd.page
+    p.table.selectRow(0)
+    p.assign_btn.click()
+    p.cancel_btn.click()
+    assert not p.picker.active and crowd.win.status.text() == "Assign cancelled."
+    crowd.fake.add(500, exe="notepad.exe", title="Untitled")
+    p._picked(500)
+    assert "notepad.exe" in crowd.win.status.text()
+    assert "#d9534f" in crowd.win.status.styleSheet()
