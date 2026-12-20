@@ -56,3 +56,24 @@ def build_engine(n_clients=3, n_windows=3, **options):
         arranger.adopt(session.clients[i], fake.info(101 + i))
     return SimpleNamespace(fake=fake, bus=bus, session=session, arranger=arranger,
                            focus=focus, logic=logic, actions=actions)
+
+
+def build_service(tmp_path, monitors=None, deny=()):
+    """A real KingdomService on a temp Store, with FakeWin32 + FakeRegistrar (not started)."""
+    from fakes import FakeRegistrar, FakeWin32
+    from kingdomwindows.engine.events import EventBus
+    from kingdomwindows.model.settings import Settings
+    from kingdomwindows.profiles import ProfileLibrary
+    from kingdomwindows.runtime import Runtime
+    from kingdomwindows.service import KingdomService
+    from kingdomwindows.storage import Store
+
+    fake, bus, reg = FakeWin32(monitors), EventBus(), FakeRegistrar(deny)
+    store = Store(tmp_path)
+    store.ensure()
+    library = ProfileLibrary(store, fake.monitors)
+    runtime = Runtime(fake, bus, lambda spec: 4242, registrar=reg, clock=lambda: 0.0)
+    settings = Settings()
+    service = KingdomService(store, library, runtime, settings, bus)
+    return SimpleNamespace(fake=fake, bus=bus, reg=reg, store=store, library=library,
+                           runtime=runtime, settings=settings, service=service)
