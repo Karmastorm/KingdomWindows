@@ -123,3 +123,30 @@ def test_tray_lists_profiles_from_the_service(qtbot, tmp_path, qapp):
         assert [a.text() for a in ctl.tray.profile_menu.actions()][-1] == "New profile"
     finally:
         ctl.shutdown()
+
+
+def test_exit_with_unsaved_settings_shows_no_prompt(qtbot, tmp_path, qapp, monkeypatch):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        ctl.open_settings()
+        w = ctl.settings_window
+        w.mark_dirty()
+        w.ask_unsaved = lambda: pytest.fail("prompt shown on exit")
+        quits = []
+        monkeypatch.setattr(ctl.app, "quit", lambda: quits.append(1))
+        ctl.exit()
+        assert quits == [1]
+        qtbot.waitUntil(lambda: ctl.settings_window is None, timeout=2000)
+    finally:
+        ctl.shutdown()
+
+
+def test_shutdown_closes_the_instance_server_last(qtbot, tmp_path, qapp):
+    from PySide6.QtNetwork import QLocalServer
+    import uuid
+    ctl = AppController(qapp, safe_store(tmp_path))
+    server = QLocalServer()
+    assert server.listen(f"KingdomWindows.Test.{uuid.uuid4()}")
+    ctl.instance_server = server
+    ctl.shutdown()
+    assert not server.isListening()

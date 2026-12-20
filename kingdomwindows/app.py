@@ -157,12 +157,12 @@ class AppController:
         os.startfile(self.store.profiles_dir)
 
     def restart_as_admin(self) -> None:
+        self._close_settings()           # before launching: no prompt may keep this copy alive
         if process.restart_as_admin():
-            if self.instance_server is not None:
-                self.instance_server.close()     # let the elevated copy take over right away
             self.exit()
 
     def exit(self) -> None:
+        self._close_settings()           # app.quit() closes windows first; a prompt could cancel it
         self.app.quit()
 
     def shutdown(self) -> None:
@@ -172,11 +172,16 @@ class AppController:
                          ("stop hover timer", self.hover_timer.stop),
                          ("release profile", self.runtime.shutdown_profile),
                          ("close overlays", self.overlay.close_all),
-                         ("hide tray", self.tray.icon.hide)):
+                         ("hide tray", self.tray.icon.hide),
+                         ("release instance server", self._close_instance_server)):
             try:
                 fn()
             except Exception:
                 log.exception("shutdown step failed: %s", step)
+
+    def _close_instance_server(self) -> None:
+        if self.instance_server is not None:
+            self.instance_server.close()     # last: the elevated copy waits for this
 
     # ---- callbacks ----
     def _on_hotkey(self, hotkey_id: int) -> None:

@@ -16,7 +16,7 @@ Run with `.venv\Scripts\python -m kingdomwindows`. Start with WoW in windowed mo
 - [ ] Tray → Release windows restores borders and titles; Re-apply layout makes them borderless again.
 - [ ] Exit from the tray restores borders and titles.
 - [ ] Run WoW as administrator (and KingdomWindows not): a warning appears with "Restart as administrator"; after restarting elevated, control works.
-- [ ] Second start of KingdomWindows shows "already running" and exits.
+- [ ] Second start of KingdomWindows opens Settings in the running instance and exits.
 - [ ] Repeat swap, hover and cycle with EverQuest and with EVE (multiple monitors if available).
 - [ ] Kill KingdomWindows in Task Manager, restart it, Exit → borders and titles come back.
 - [ ] Start WoW with Maximized ticked → placed at exact slot size.
