@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
 import sys
 import time
 import traceback
@@ -13,7 +14,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .engine.events import ELEVATION, HOVER_STATE, PROFILES_CHANGED, WARNING, EventBus
+from .engine.events import (ELEVATION, HOVER_STATE, PROFILE_LOADED, PROFILES_CHANGED, WARNING,
+                            EventBus)
 from .profiles import ProfileLibrary
 from .runtime import Runtime
 from .service import KingdomService
@@ -37,7 +39,8 @@ def setup_logging(store: Store, level: str = "INFO") -> None:
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.addHandler(handler)
-    root.addHandler(logging.StreamHandler())
+    if sys.stderr is not None:          # None in the windowed (no-console) frozen build
+        root.addHandler(logging.StreamHandler())
     root.setLevel(level)
 
 
@@ -55,7 +58,6 @@ class AppController:
             settings, settings_warnings = store.load_settings()
         self.settings = settings
         self._launch_generation = 0
-        self._active = ""
         self.settings_window = None
         self.instance_server = None
         self.library = ProfileLibrary(store, self.api.monitors)
@@ -66,6 +68,8 @@ class AppController:
         self.bus.subscribe(ELEVATION, self._on_elevation)
         self.bus.subscribe(HOVER_STATE, lambda paused, enabled: self.tray.set_hover_paused(paused))
         self.bus.subscribe(PROFILES_CHANGED, self._on_profiles_changed)
+        self.bus.subscribe(PROFILE_LOADED, self._on_profile_loaded)
+        self._sigint_timer = None
         for text in settings_warnings or []:
             self.tray.notify("KingdomWindows", text, warn=True)
         self.poll_timer = QTimer()
@@ -99,12 +103,13 @@ class AppController:
             self.tray.notify("Some hotkeys could not be registered", "\n".join(failures), warn=True)
 
     def _on_profiles_changed(self, names: list[str], active: str) -> None:
-        if active != self._active:
-            self._active = active
-            self._launch_generation += 1    # cancels launches queued for the previous profile
-            self.tray.set_hover_paused(False)
-            log.info("profile active: %s", active)
         self.tray.set_profiles(names, active)
+
+    def _on_profile_loaded(self, profile) -> None:
+        """Every runtime.load (switch, reload, Apply/Save of the active profile), same name or not."""
+        self._launch_generation += 1        # cancels launches queued for the previous load
+        self.tray.set_hover_paused(False)
+        log.info("profile active: %s", profile.name)
 
     def open_settings(self) -> None:
         if self.settings_window is None:
@@ -157,7 +162,10 @@ class AppController:
         os.startfile(self.store.profiles_dir)
 
     def restart_as_admin(self) -> None:
-        self._close_settings()           # before launching: no prompt may keep this copy alive
+        if self.settings_window is not None:
+            self.settings_window.close()     # normal unsaved prompt: cancelling UAC must not lose edits
+            if self.settings_window is not None and self.settings_window.isVisible():
+                return                       # the user cancelled the prompt: do not restart
         if process.restart_as_admin():
             self.exit()
 
@@ -165,9 +173,15 @@ class AppController:
         self._close_settings()           # app.quit() closes windows first; a prompt could cancel it
         self.app.quit()
 
+    def request_exit(self) -> None:
+        """Orderly exit (same as tray Exit) from a signal handler or exception hook: queued, so it
+        runs from the event loop and not from inside whatever was interrupted."""
+        QTimer.singleShot(0, self.exit)
+
     def shutdown(self) -> None:
         self._launch_generation += 1
-        for step, fn in (("close settings", self._close_settings),
+        for step, fn in (("unsubscribe", self._unsubscribe),
+                         ("close settings", self._close_settings),
                          ("stop poll timer", self.poll_timer.stop),
                          ("stop hover timer", self.hover_timer.stop),
                          ("release profile", self.runtime.shutdown_profile),
@@ -178,6 +192,12 @@ class AppController:
                 fn()
             except Exception:
                 log.exception("shutdown step failed: %s", step)
+
+    def _unsubscribe(self) -> None:
+        self.bus.unsubscribe(PROFILES_CHANGED, self._on_profiles_changed)
+        self.bus.unsubscribe(PROFILE_LOADED, self._on_profile_loaded)
+        if self._sigint_timer is not None:
+            self._sigint_timer.stop()
 
     def _close_instance_server(self) -> None:
         if self.instance_server is not None:
@@ -195,6 +215,9 @@ class AppController:
                          warn=True)
 
     def handle_exception(self, exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):     # Ctrl+C raised inside a Qt callback
+            self.request_exit()
+            return
         log.error("unhandled exception:\n%s", "".join(traceback.format_exception(exc_type, exc, tb)))
         self.tray.notify("KingdomWindows error", f"{exc_type.__name__}: {exc} (see log)", warn=True)
 
@@ -229,6 +252,22 @@ def _on_second_instance(server: QLocalServer, ctl: AppController) -> None:
     ctl.open_settings()
 
 
+def make_sigint_handler(ctl):
+    def handler(_signum, _frame) -> None:
+        QTimer.singleShot(0, ctl.exit)      # queued: not run inside the signal handler
+    return handler
+
+
+def install_sigint(ctl, interval_ms: int = 200) -> QTimer:
+    """Ctrl+C in the console quits like tray Exit. Python only runs signal handlers while the
+    interpreter executes, so an idle Qt loop needs a periodic empty timer to give it the chance."""
+    signal.signal(signal.SIGINT, make_sigint_handler(ctl))
+    timer = QTimer()
+    timer.timeout.connect(lambda: None)
+    timer.start(interval_ms)
+    return timer
+
+
 def main() -> int:
     store = Store(Store.default_root())
     store.ensure()
@@ -244,5 +283,6 @@ def main() -> int:
     ctl.instance_server = server
     server.newConnection.connect(lambda: _on_second_instance(server, ctl))
     sys.excepthook = ctl.handle_exception
+    ctl._sigint_timer = install_sigint(ctl)
     app.aboutToQuit.connect(ctl.shutdown)
     return app.exec()

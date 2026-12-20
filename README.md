@@ -10,7 +10,7 @@ client under the mouse.
     .venv\Scripts\python -m pip install -e ".[dev]"
     .venv\Scripts\python -m kingdomwindows
 
-The app lives in the system tray. Games must run in windowed or borderless-windowed mode.
+The app lives in the system tray (notification area, possibly under the ^ overflow arrow) and has no taskbar window. Stop it with tray icon → Exit, or Ctrl+C when started from a console. Games must run in windowed or borderless-windowed mode.
 
 ## Default hotkeys
 

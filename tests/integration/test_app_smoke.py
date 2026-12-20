@@ -150,3 +150,79 @@ def test_shutdown_closes_the_instance_server_last(qtbot, tmp_path, qapp):
     ctl.instance_server = server
     ctl.shutdown()
     assert not server.isListening()
+
+
+def test_reactivating_the_active_profile_cancels_launches_and_resets_hover(qtbot, tmp_path, qapp):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        launched = []
+        ctl.runtime.launch_queue = lambda: [1, 2]
+        ctl.runtime.launch_client = lambda number: launched.append(number) or True
+        ctl.runtime.profile.options.launch_delay_s = 0.05
+        ctl.launch_all()
+        ctl.tray.set_hover_paused(True)
+        gen = ctl._launch_generation
+        draft = ctl.service.get(ctl.service.active_name)
+        draft.options.hover_delay_ms += 1                # non-layout change: full runtime.load
+        ctl.service.apply(draft, draft.name)
+        assert ctl._launch_generation > gen
+        assert not ctl.tray.hover_action.isChecked()
+        qtbot.wait(300)
+        assert launched == []
+    finally:
+        ctl.shutdown()
+
+
+def test_tray_reload_also_cancels_queued_launches(qtbot, tmp_path, qapp):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        gen = ctl._launch_generation
+        ctl.reload_profiles()
+        assert ctl._launch_generation > gen
+    finally:
+        ctl.shutdown()
+
+
+def test_restart_as_admin_keeps_unsaved_settings_when_the_prompt_is_cancelled(qtbot, tmp_path, qapp, monkeypatch):
+    from kingdomwindows.win32 import process
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        monkeypatch.setattr(process, "restart_as_admin", lambda: pytest.fail("restarted despite cancel"))
+        ctl.open_settings()
+        w = ctl.settings_window
+        w.mark_dirty()
+        w.ask_unsaved = lambda: "cancel"
+        ctl.restart_as_admin()
+        assert w.isVisible() and w.dirty
+    finally:
+        ctl.shutdown()
+
+
+def test_restart_as_admin_closes_settings_normally_then_restarts(qtbot, tmp_path, qapp, monkeypatch):
+    from kingdomwindows.win32 import process
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        prompts, quits = [], []
+        monkeypatch.setattr(process, "restart_as_admin", lambda: True)
+        monkeypatch.setattr(ctl.app, "quit", lambda: quits.append(1))
+        ctl.open_settings()
+        w = ctl.settings_window
+        w.mark_dirty()
+        w.ask_unsaved = lambda: prompts.append(1) or "discard"
+        ctl.restart_as_admin()
+        assert prompts == [1] and quits == [1]
+    finally:
+        ctl.shutdown()
+
+
+def test_excepthook_routes_keyboard_interrupt_to_exit(qtbot, tmp_path, qapp, monkeypatch):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        exits, notes = [], []
+        monkeypatch.setattr(ctl, "exit", lambda: exits.append(1))
+        monkeypatch.setattr(ctl.tray, "notify", lambda *a, **k: notes.append(a))
+        ctl.handle_exception(KeyboardInterrupt, KeyboardInterrupt(), None)
+        qtbot.waitUntil(lambda: exits == [1], timeout=2000)
+        assert notes == []
+    finally:
+        ctl.shutdown()
