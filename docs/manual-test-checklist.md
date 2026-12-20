@@ -39,3 +39,4 @@ Run with `.venv\Scripts\python -m kingdomwindows`. Start with WoW in windowed mo
 - [ ] Invalid input (empty process names, bad title regex) shows a red message in the status line and nothing is saved.
 - [ ] Restart as administrator: the elevated copy starts, takes over the tray and Settings opens with a second start.
 - [ ] Exit while Settings has unsaved changes: the app exits without a dialog and restores the windows.
+- [ ] Clicking a layout slot without dragging does not enable Save.

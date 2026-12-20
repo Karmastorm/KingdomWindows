@@ -40,6 +40,7 @@ class SlotItem(QGraphicsRectItem):
         self.setAcceptHoverEvents(True)
         self.setZValue(1)
         self._drag: tuple[str, QPointF, Rect] | None = None
+        self._start_slot: tuple[str, Rect] | None = None
 
     def scene_rect(self) -> Rect:
         r = self.rect()
@@ -57,6 +58,8 @@ class SlotItem(QGraphicsRectItem):
     def begin_drag(self, scene_pos: QPointF) -> None:
         mode = "resize" if self.in_handle(scene_pos) else "move"
         self._drag = (mode, QPointF(scene_pos), self.scene_rect())
+        slot = self.editor.slot(self.index)
+        self._start_slot = (slot.monitor_id, copy.copy(slot.rect))
         self.editor.select(self.index)
 
     def drag_to(self, scene_pos: QPointF) -> None:
@@ -69,7 +72,9 @@ class SlotItem(QGraphicsRectItem):
     def end_drag(self) -> None:
         if self._drag is not None:
             self._drag = None
-            self.editor.changed.emit()
+            slot = self.editor.slot(self.index)
+            if self._start_slot != (slot.monitor_id, slot.rect):    # a plain click is not an edit
+                self.editor.changed.emit()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -283,6 +288,8 @@ class LayoutEditor(QWidget):
         slot = self._layout.slots[self.selected]
         mon = self._monitor(slot.monitor_id)
         rect = Rect(self.x_box.value(), self.y_box.value(), self.w_box.value(), self.h_box.value())
+        if rect == slot.rect:               # focus-out without an edit: leave the slot alone
+            return
         if self.keep_aspect.isChecked():
             rect = editing.with_aspect(rect, mon.rect.w / mon.rect.h)
         rect = editing.clamp_into(rect, Rect(0, 0, mon.rect.w, mon.rect.h))

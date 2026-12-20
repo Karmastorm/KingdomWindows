@@ -121,3 +121,30 @@ def test_preset_dialog_builds_layout_or_shows_error(qtbot):
     bad.kind.setCurrentIndex(list(PRESETS).index("main_plus_grid"))
     bad.accept()
     assert bad.result_layout is None and "two different monitors" in bad.error.text()
+
+
+def test_click_without_moving_does_not_emit_changed(qtbot):
+    ed, changes = make(qtbot)
+    item = ed.item(2)
+    item.begin_drag(QPointF(1500, 1200))
+    item.end_drag()
+    assert changes == [] and ed.selected == 2
+
+
+def test_drag_that_returns_to_start_does_not_emit_changed(qtbot):
+    ed, changes = make(qtbot)
+    item = ed.item(2)
+    item.begin_drag(QPointF(1500, 1200))
+    item.drag_to(QPointF(1700, 1250))
+    item.drag_to(QPointF(1500, 1200))
+    item.end_drag()
+    assert changes == []
+
+
+def test_focus_out_with_keep_aspect_and_unchanged_fields_changes_nothing(qtbot):
+    ed, changes = make(qtbot)
+    ed.select(1)                                          # 1280x360: not the monitor's aspect
+    before = ed.get_layout().slots[1].rect
+    ed.keep_aspect.setChecked(True)
+    ed.x_box.editingFinished.emit()
+    assert ed.get_layout().slots[1].rect == before and changes == []
