@@ -86,3 +86,13 @@ def test_toggle_hover_and_reapply():
     assert rec.events == [(HOVER_STATE, {"paused": True, "enabled": True}),
                           (HOVER_STATE, {"paused": False, "enabled": True}),
                           (LAYOUT_APPLIED, {})]
+
+
+def test_toggle_hover_when_disabled_only_shows_a_note():
+    e = build_engine()
+    e.logic.enabled = False
+    rec = Recorder(e.bus, NOTE, HOVER_STATE)
+    e.actions.toggle_hover()
+    assert e.logic.paused is False
+    assert rec.names() == [NOTE]
+    assert "turned off" in rec.events[0][1]["text"]

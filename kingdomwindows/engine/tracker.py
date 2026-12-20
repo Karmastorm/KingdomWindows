@@ -59,6 +59,8 @@ class ClientTracker:
         for hwnd in list(self.session.unplaced):
             if hwnd not in present:
                 del self.session.unplaced[hwnd]
+        if self.session.unplaced and any(not c.running for c in self.session.clients):
+            self.session.unplaced.clear()   # a client is free again: give unplaced windows another chance
         tracked = {cs.hwnd for cs in self.session.running()} | set(self.session.unplaced)
         for w in windows:
             if w.hwnd in tracked or not self.matches(w):

@@ -75,3 +75,19 @@ def test_no_profile_is_safe():
     rt.hover_tick()
     assert rt.slot_views() == [] and rt.launch_queue() == []
     rt.shutdown_profile()
+
+
+def test_load_failure_leaves_no_half_loaded_profile():
+    import pytest
+
+    class Boom(FakeRegistrar):
+        def register(self, hotkey_id, mods, vk):
+            raise RuntimeError("boom")
+
+    fake, bus = FakeWin32(), EventBus()
+    rt = Runtime(fake, bus, lambda spec: 1, registrar=Boom(), clock=lambda: 0.0)
+    fake.add(101)
+    with pytest.raises(RuntimeError):
+        rt.load(make_profile(1))
+    assert (rt.profile, rt.session, rt.arranger, rt.tracker, rt.actions, rt.hover_logic) == (
+        None, None, None, None, None, None)

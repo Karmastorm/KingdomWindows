@@ -119,3 +119,15 @@ def test_elevation_warning_once():
     fake.add(102, elevated=True)
     tracker.poll()
     assert rec.names() == [ELEVATION]
+
+
+def test_unplaced_window_is_adopted_when_a_client_frees_up():
+    fake, session, tracker, _ = setup(make_profile(1))
+    fake.add(101)
+    fake.add(102)
+    tracker.poll()
+    assert session.clients[0].hwnd == 101 and 102 in session.unplaced
+    fake.close(101)
+    tracker.poll()
+    assert session.clients[0].hwnd == 102
+    assert session.unplaced == {}

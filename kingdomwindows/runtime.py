@@ -49,19 +49,23 @@ class Runtime:
 
     def load(self, profile: Profile) -> list[str]:
         self.shutdown_profile()
-        self.profile = profile
-        self.session = Session(profile)
-        self.arranger = Arranger(self.api, self.session, self.bus)
-        focus = FocusController(self.api, self.bus)
-        opts = profile.options
-        self.hover_logic = HoverLogic(opts.hover_delay_ms, opts.hover_only_when_game_foreground,
-                                      enabled=opts.hover_enabled)
-        self._watcher = HoverWatcher(self.api, self.session, focus, self.hover_logic, self.clock)
-        self.tracker = ClientTracker(self.api, self.session, self.arranger, self.bus, self.launcher)
-        self.actions = Actions(self.session, self.arranger, focus, self.hover_logic, self.api, self.bus)
-        failures = (self.hotkeys.bind(profile.hotkeys, self.actions, len(profile.clients))
-                    if self.hotkeys else [])
-        self.poll()
+        try:
+            self.profile = profile
+            self.session = Session(profile)
+            self.arranger = Arranger(self.api, self.session, self.bus)
+            focus = FocusController(self.api, self.bus)
+            opts = profile.options
+            self.hover_logic = HoverLogic(opts.hover_delay_ms, opts.hover_only_when_game_foreground,
+                                          enabled=opts.hover_enabled)
+            self._watcher = HoverWatcher(self.api, self.session, focus, self.hover_logic, self.clock)
+            self.tracker = ClientTracker(self.api, self.session, self.arranger, self.bus, self.launcher)
+            self.actions = Actions(self.session, self.arranger, focus, self.hover_logic, self.api, self.bus)
+            failures = (self.hotkeys.bind(profile.hotkeys, self.actions, len(profile.clients))
+                        if self.hotkeys else [])
+            self.poll()
+        except Exception:
+            self.shutdown_profile()   # never leave a half-built profile behind
+            raise
         self.bus.emit(PROFILE_LOADED, profile=profile)
         return failures
 

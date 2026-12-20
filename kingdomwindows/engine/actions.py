@@ -50,6 +50,9 @@ class Actions:
         self.activate(target.number)
 
     def toggle_hover(self) -> None:
+        if not self.hover.enabled:
+            self.bus.emit(NOTE, text="Hover is turned off for this profile (Settings → Options).")
+            return
         self.hover.paused = not self.hover.paused
         self.bus.emit(HOVER_STATE, paused=self.hover.paused, enabled=self.hover.enabled)
 
