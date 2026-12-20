@@ -58,3 +58,36 @@ def grid_across_all(monitors: list[MonitorInfo], cols_per_monitor: int, rows: in
     slots = [s for m in monitors for s in _grid_slots(m, cols_per_monitor, rows)]
     slots[0].is_main = True
     return Layout(slots)
+
+
+PRESETS = {
+    "main_plus_strip": "Main + strip of small slots",
+    "grid": "Grid (first cell is main)",
+    "main_plus_grid": "Main on one monitor + grid on another",
+    "grid_across_all": "Grid across all monitors",
+}
+
+
+def build_preset(kind: str, monitors: list[MonitorInfo], *, monitor: int = 0, second_monitor: int = 1,
+                 side: str = "bottom", n: int = 4, strip_fraction: float = 0.25,
+                 cols: int = 2, rows: int = 2) -> Layout:
+    """Build a preset from UI parameters (monitor arguments are indexes into `monitors`)."""
+    if not monitors:
+        raise ValueError("No monitors found.")
+
+    def pick(i: int) -> MonitorInfo:
+        if not 0 <= i < len(monitors):
+            raise ValueError(f"Monitor {i + 1} is not connected.")
+        return monitors[i]
+
+    if kind == "main_plus_strip":
+        return main_plus_strip(pick(monitor), side, n, strip_fraction)
+    if kind == "grid":
+        return grid(pick(monitor), cols, rows)
+    if kind == "main_plus_grid":
+        if monitor == second_monitor:
+            raise ValueError("Choose two different monitors.")
+        return main_plus_grid(pick(monitor), pick(second_monitor), cols, rows)
+    if kind == "grid_across_all":
+        return grid_across_all(monitors, cols, rows)
+    raise ValueError(f"Unknown preset {kind!r}.")
