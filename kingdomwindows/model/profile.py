@@ -1,0 +1,152 @@
+"""Profile = one game setup: match rule, clients, layout, hotkeys, options."""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+from . import presets
+from .geometry import MonitorInfo, Rect
+from .hotkey import parse_hotkey
+from .layout import Layout, Slot
+
+SCHEMA_VERSION = 1
+
+
+@dataclass
+class LaunchSpec:
+    exe_path: str
+    args: str = ""
+    working_dir: str = ""
+
+
+@dataclass
+class ClientDef:
+    name: str
+    character: str = ""
+    launch: LaunchSpec | None = None
+
+
+@dataclass
+class MatchRule:
+    process_names: list[str]
+    title_regex: str | None = None
+
+
+def _default_client_keys() -> list[str]:
+    return [f"Ctrl+F{i}" for i in range(1, 13)]
+
+
+@dataclass
+class HotkeyMap:
+    clients: list[str] = field(default_factory=_default_client_keys)
+    cycle_next: str = "Ctrl+Alt+Right"
+    cycle_prev: str = "Ctrl+Alt+Left"
+    toggle_hover: str = "Ctrl+Alt+H"
+    reapply_layout: str = ""
+
+
+@dataclass
+class OverlayStyle:
+    enabled: bool = True
+    dim_color: str = "#80FFFFFF"     # #AARRGGBB
+    active_color: str = "#FFFFC107"
+    border_px: int = 2
+    active_border_px: int = 4
+    show_labels: bool = True
+
+
+@dataclass
+class ProfileOptions:
+    borderless: bool = True
+    hover_enabled: bool = True
+    hover_delay_ms: int = 150
+    hover_only_when_game_foreground: bool = True
+    launch_delay_s: float = 3.0
+    rename_titles: bool = True
+    overlay: OverlayStyle = field(default_factory=OverlayStyle)
+
+
+@dataclass
+class Profile:
+    name: str
+    match: MatchRule
+    clients: list[ClientDef]
+    layout: Layout
+    hotkeys: HotkeyMap = field(default_factory=HotkeyMap)
+    options: ProfileOptions = field(default_factory=ProfileOptions)
+
+    def validate(self) -> None:
+        if not self.name.strip():
+            raise ValueError("profile name is empty")
+        if not self.match.process_names:
+            raise ValueError("match.process_names is empty")
+        if self.match.title_regex:
+            try:
+                re.compile(self.match.title_regex)
+            except re.error as e:
+                raise ValueError(f"bad title_regex: {e}") from e
+        if not self.clients:
+            raise ValueError("profile needs at least one client")
+        self.layout.validate()
+        hk = self.hotkeys
+        for text in [*hk.clients, hk.cycle_next, hk.cycle_prev, hk.toggle_hover, hk.reapply_layout]:
+            if text:
+                parse_hotkey(text)
+        if self.options.hover_delay_ms < 0:
+            raise ValueError("options.hover_delay_ms must be >= 0")
+        if self.options.launch_delay_s < 0:
+            raise ValueError("options.launch_delay_s must be >= 0")
+
+
+def profile_to_dict(p: Profile) -> dict:
+    d = asdict(p)
+    d["schema_version"] = SCHEMA_VERSION
+    return d
+
+
+def _rect(d: dict) -> Rect:
+    return Rect(int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"]))
+
+
+def profile_from_dict(d: dict) -> Profile:
+    if d.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"unsupported schema_version {d.get('schema_version')!r}")
+    try:
+        clients = []
+        for c in d["clients"]:
+            launch = c.get("launch")
+            clients.append(ClientDef(name=str(c["name"]), character=str(c.get("character", "")),
+                                     launch=LaunchSpec(**launch) if launch else None))
+        slots = [Slot(str(s["monitor_id"]), _rect(s["rect"]), bool(s.get("is_main", False)))
+                 for s in d["layout"]["slots"]]
+        opts = dict(d.get("options", {}))
+        overlay = OverlayStyle(**opts.pop("overlay", {}))
+        p = Profile(
+            name=str(d["name"]),
+            match=MatchRule(list(d["match"]["process_names"]), d["match"].get("title_regex")),
+            clients=clients,
+            layout=Layout(slots),
+            hotkeys=HotkeyMap(**d.get("hotkeys", {})),
+            options=ProfileOptions(**opts, overlay=overlay),
+        )
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"malformed profile: {e!r}") from e
+    p.validate()
+    return p
+
+
+def _clients(n: int) -> list[ClientDef]:
+    return [ClientDef(f"Client {i}") for i in range(1, n + 1)]
+
+
+def default_profiles(monitors: list[MonitorInfo]) -> list[Profile]:
+    primary = next((m for m in monitors if m.primary), monitors[0])
+    second = next((m for m in monitors if m is not primary), None)
+    wow = Profile("World of Warcraft", MatchRule(["Wow.exe"]), _clients(5),
+                  presets.main_plus_strip(primary, "bottom", 4, 0.25))
+    eq = Profile("EverQuest", MatchRule(["eqgame.exe"]), _clients(6),
+                 presets.main_plus_strip(primary, "right", 5, 0.25))
+    eve_layout = (presets.main_plus_grid(primary, second, 3, 3) if second
+                  else presets.main_plus_strip(primary, "bottom", 8, 0.25))
+    eve = Profile("EVE Online", MatchRule(["exefile.exe"], r"^EVE - "), _clients(9), eve_layout)
+    return [wow, eq, eve]
