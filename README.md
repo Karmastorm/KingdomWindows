@@ -34,6 +34,13 @@ Tray → **Settings…** (or double-click the tray icon). The tabs are:
 
 Profiles are JSON files in `%APPDATA%\KingdomWindows\profiles\` (tray → Open profiles folder). If you edit one by hand, use tray → Reload profiles. Invalid files are renamed to `*.bad`.
 
+## Build a release
+
+    .venv\Scripts\python -m pip install -e ".[dev]"
+    .venv\Scripts\python scripts/build.py
+
+This writes `dist/KingdomWindows/KingdomWindows.exe` and `dist/KingdomWindows-<version>.zip`. Unzip anywhere and run `KingdomWindows.exe`. No installer is needed. Settings and profiles stay in `%APPDATA%\KingdomWindows\`.
+
 ## Tests
 
     .venv\Scripts\python -m pytest                    # unit tests
