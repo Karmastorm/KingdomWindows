@@ -19,14 +19,20 @@ The app lives in the system tray. Games must run in windowed or borderless-windo
 | Ctrl+F1 … Ctrl+F12 | Swap client 1–12 into the main slot and focus it |
 | Ctrl+Alt+Right / Left | Next / previous client into the main slot |
 | Ctrl+Alt+H | Pause / resume hover focus |
+| (none by default) | Re-apply layout (set one in Settings → Hotkeys) |
 
-## Profiles
+## Settings
 
-Profiles are JSON files in `%APPDATA%\KingdomWindows\profiles\` (tray → Open profiles folder).
-Edit one, then use tray → Reload profiles. Invalid files are renamed to `*.bad`.
-To let the app start a client, give it a `launch` block:
+Tray → **Settings…** (or double-click the tray icon). The tabs are:
+- **Profiles**: create, duplicate, delete and rename profiles. Choose which programs belong to the game.
+- **Clients**: names, characters, and the program to launch for each client. Shows what is running where. **Assign window…** tells the app which game window is which client: click it, then click the window.
+- **Layout**: drag and resize slots on a picture of your monitors, or start from **Presets…**. The yellow slot is the main slot.
+- **Hotkeys**: click a box and press the new keys. Conflicts and keys taken by other programs show in red.
+- **Options**: borderless, hover focus, launch delay, window titles and overlay colors.
 
-    "launch": {"exe_path": "C:\\Games\\World of Warcraft\\_retail_\\Wow.exe", "args": "", "working_dir": ""}
+**Save** stores your changes. **Apply** also makes the profile active and arranges the windows. **Revert** throws your changes away.
+
+Profiles are JSON files in `%APPDATA%\KingdomWindows\profiles\` (tray → Open profiles folder). If you edit one by hand, use tray → Reload profiles. Invalid files are renamed to `*.bad`.
 
 ## Tests
 

@@ -95,3 +95,31 @@ def test_shutdown_continues_after_a_failing_step(qtbot, tmp_path, qapp):
     ctl.tray.icon.hide = lambda: hidden.append(True)
     ctl.shutdown()
     assert hidden == [True] and not ctl.poll_timer.isActive()
+
+
+def test_settings_window_opens_once_and_closes_on_shutdown(qtbot, tmp_path, qapp):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        ctl.open_settings()
+        w = ctl.settings_window
+        ctl.open_settings()
+        assert ctl.settings_window is w and w.isVisible()
+        assert w.original_name == ctl.service.active_name == ctl.profiles[0].name
+        ctl.switch_profile("EverQuest")
+        profiles_list = dict(w.pages)["Profiles"].list
+        assert "EverQuest (active)" in [profiles_list.item(i).text() for i in range(profiles_list.count())]
+        w.mark_dirty()                                  # unsaved changes must not block shutdown
+    finally:
+        ctl.shutdown()
+    qtbot.waitUntil(lambda: ctl.settings_window is None, timeout=2000)
+
+
+def test_tray_lists_profiles_from_the_service(qtbot, tmp_path, qapp):
+    ctl = AppController(qapp, safe_store(tmp_path))
+    try:
+        names = [a.text() for a in ctl.tray.profile_menu.actions()]
+        assert names == ctl.service.names()
+        ctl.service.create()                            # PROFILES_CHANGED updates the tray
+        assert [a.text() for a in ctl.tray.profile_menu.actions()][-1] == "New profile"
+    finally:
+        ctl.shutdown()

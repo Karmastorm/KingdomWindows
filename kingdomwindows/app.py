@@ -4,16 +4,19 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 import traceback
 from functools import partial
 from logging.handlers import RotatingFileHandler
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .engine.events import ELEVATION, HOVER_STATE, WARNING, EventBus
+from .engine.events import ELEVATION, HOVER_STATE, PROFILES_CHANGED, WARNING, EventBus
+from .profiles import ProfileLibrary
 from .runtime import Runtime
+from .service import KingdomService
 from .storage import Store
 from .ui.hotkey_sink import HotkeySink
 from .ui.overlay import OverlayManager
@@ -52,14 +55,18 @@ class AppController:
             settings, settings_warnings = store.load_settings()
         self.settings = settings
         self._launch_generation = 0
-        warnings = settings_warnings or []
-        self.profiles, profile_warnings = store.load_or_create_profiles(self.api.monitors())
+        self._active = ""
+        self.settings_window = None
+        self.instance_server = None
+        self.library = ProfileLibrary(store, self.api.monitors)
+        self.service = KingdomService(store, self.library, self.runtime, settings, self.bus)
         self.tray = Tray(self)
         self.overlay = OverlayManager(self.runtime, self.bus, self.api)
         self.bus.subscribe(WARNING, lambda text: self.tray.notify("KingdomWindows", text, warn=True))
         self.bus.subscribe(ELEVATION, self._on_elevation)
         self.bus.subscribe(HOVER_STATE, lambda paused, enabled: self.tray.set_hover_paused(paused))
-        for text in warnings + profile_warnings:
+        self.bus.subscribe(PROFILES_CHANGED, self._on_profiles_changed)
+        for text in settings_warnings or []:
             self.tray.notify("KingdomWindows", text, warn=True)
         self.poll_timer = QTimer()
         self.poll_timer.timeout.connect(self.runtime.poll)
@@ -67,34 +74,63 @@ class AppController:
         self.hover_timer = QTimer()
         self.hover_timer.timeout.connect(self.runtime.hover_tick)
         self.hover_timer.start(HOVER_MS)
-        self.switch_profile(self.settings.last_profile or self.profiles[0].name)
+        warnings, failures = self.service.start()
+        for text in warnings:
+            self.tray.notify("KingdomWindows", text, warn=True)
+        self._report_failures(failures)
+
+    @property
+    def profiles(self):
+        """Copies of all profiles, in menu order (read-only view for tests and diagnostics)."""
+        return [self.service.get(name) for name in self.service.names()]
 
     # ---- profile management ----
     def switch_profile(self, name: str) -> None:
-        self._launch_generation += 1   # cancels launches queued for the previous profile
-        profile = next((p for p in self.profiles if p.name == name), self.profiles[0])
-        failures = self.runtime.load(profile)
-        self.settings.last_profile = profile.name
-        self.store.save_settings(self.settings)
-        self.tray.set_profiles([p.name for p in self.profiles], profile.name)
-        self.tray.set_hover_paused(False)
-        if failures:
-            self.tray.notify("Some hotkeys could not be registered", "\n".join(failures), warn=True)
-        log.info("profile loaded: %s", profile.name)
+        self._report_failures(self.service.switch(name))
 
     def reload_profiles(self) -> None:
-        profiles, warnings = self.store.load_or_create_profiles(self.api.monitors())
-        self.profiles = profiles
+        warnings, failures = self.service.reload()
         for text in warnings:
             self.tray.notify("KingdomWindows", text, warn=True)
-        self.switch_profile(self.settings.last_profile)
+        self._report_failures(failures)
+
+    def _report_failures(self, failures: list[str]) -> None:
+        if failures:
+            self.tray.notify("Some hotkeys could not be registered", "\n".join(failures), warn=True)
+
+    def _on_profiles_changed(self, names: list[str], active: str) -> None:
+        if active != self._active:
+            self._active = active
+            self._launch_generation += 1    # cancels launches queued for the previous profile
+            self.tray.set_hover_paused(False)
+            log.info("profile active: %s", active)
+        self.tray.set_profiles(names, active)
+
+    def open_settings(self) -> None:
+        if self.settings_window is None:
+            from .ui.settings.window import SettingsWindow
+            window = SettingsWindow(self.service, self.api)
+            window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            window.destroyed.connect(self._settings_closed)
+            self.settings_window = window
+        self.settings_window.show()
+        self.settings_window.raise_()
+        self.settings_window.activateWindow()
+
+    def _settings_closed(self, *_args) -> None:
+        self.settings_window = None
+
+    def _close_settings(self) -> None:
+        if self.settings_window is not None:
+            self.settings_window.ask_unsaved = lambda: "discard"   # exiting: never block on a dialog
+            self.settings_window.close()
 
     # ---- tray actions ----
     def launch_all(self) -> None:
         queue = self.runtime.launch_queue()
         if not queue:
-            self.tray.notify("KingdomWindows", "No clients to launch. Add \"launch\" settings to the "
-                             "profile's clients (Open profiles folder), then Reload profiles.")
+            self.tray.notify("KingdomWindows", "No clients to launch. Open Settings → Clients and set "
+                             "the program to launch for each client.")
             return
         delay_ms = int(self.runtime.profile.options.launch_delay_s * 1000)
         for i, number in enumerate(queue):
@@ -122,6 +158,8 @@ class AppController:
 
     def restart_as_admin(self) -> None:
         if process.restart_as_admin():
+            if self.instance_server is not None:
+                self.instance_server.close()     # let the elevated copy take over right away
             self.exit()
 
     def exit(self) -> None:
@@ -129,7 +167,8 @@ class AppController:
 
     def shutdown(self) -> None:
         self._launch_generation += 1
-        for step, fn in (("stop poll timer", self.poll_timer.stop),
+        for step, fn in (("close settings", self._close_settings),
+                         ("stop poll timer", self.poll_timer.stop),
                          ("stop hover timer", self.hover_timer.stop),
                          ("release profile", self.runtime.shutdown_profile),
                          ("close overlays", self.overlay.close_all),
@@ -155,17 +194,26 @@ class AppController:
         self.tray.notify("KingdomWindows error", f"{exc_type.__name__}: {exc} (see log)", warn=True)
 
 
-def _acquire_single_instance() -> QLocalServer | None:
-    sock = QLocalSocket()
-    sock.connectToServer(INSTANCE_KEY)
-    if sock.waitForConnected(300):
-        sock.write(b"show")
-        sock.flush()
-        sock.waitForBytesWritten(300)
-        return None
+def _acquire_single_instance(wait_ms: int = 0) -> QLocalServer | None:
+    """Our instance server, or None if another instance is running (it was asked to show itself).
+    wait_ms > 0 (after "Restart as administrator"): give the old instance that long to exit."""
+    deadline = time.monotonic() + wait_ms / 1000
+    while True:
+        sock = QLocalSocket()
+        sock.connectToServer(INSTANCE_KEY)
+        if not sock.waitForConnected(300):
+            break
+        if time.monotonic() >= deadline:
+            sock.write(b"show")
+            sock.flush()
+            sock.waitForBytesWritten(300)
+            return None
+        sock.abort()
+        time.sleep(0.25)
     QLocalServer.removeServer(INSTANCE_KEY)
     server = QLocalServer()
-    server.listen(INSTANCE_KEY)
+    if not server.listen(INSTANCE_KEY):
+        log.error("single-instance server could not listen: %s", server.errorString())
     return server
 
 
@@ -173,7 +221,7 @@ def _on_second_instance(server: QLocalServer, ctl: AppController) -> None:
     sock = server.nextPendingConnection()
     if sock is not None:
         sock.deleteLater()
-    ctl.tray.notify("KingdomWindows", "KingdomWindows is already running (see the tray icon).")
+    ctl.open_settings()
 
 
 def main() -> int:
@@ -182,12 +230,13 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("KingdomWindows")
     app.setQuitOnLastWindowClosed(False)
-    server = _acquire_single_instance()   # before touching config: a 2nd launch must not quarantine files
+    server = _acquire_single_instance(wait_ms=5000 if process.RESTARTED_FLAG in sys.argv else 0)   # before touching config: a 2nd launch must not quarantine files
     if server is None:
         return 0
     settings, settings_warnings = store.load_settings()
     setup_logging(store, settings.log_level)
     ctl = AppController(app, store, settings=settings, settings_warnings=settings_warnings)
+    ctl.instance_server = server
     server.newConnection.connect(lambda: _on_second_instance(server, ctl))
     sys.excepthook = ctl.handle_exception
     app.aboutToQuit.connect(ctl.shutdown)

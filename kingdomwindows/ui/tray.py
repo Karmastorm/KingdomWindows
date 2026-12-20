@@ -27,6 +27,11 @@ class Tray:
         self.icon = QSystemTrayIcon(make_icon())
         self.icon.setToolTip("KingdomWindows")
         self.menu = QMenu()
+        self.settings_action = self._add("Settings…", controller.open_settings)
+        font = self.settings_action.font()
+        font.setBold(True)
+        self.settings_action.setFont(font)
+        self.menu.addSeparator()
         self.profile_menu = self.menu.addMenu("Profile")
         self.profile_group = QActionGroup(self.menu)
         self.profile_group.setExclusive(True)
@@ -44,7 +49,12 @@ class Tray:
         self.menu.addSeparator()
         self._add("Exit", controller.exit)
         self.icon.setContextMenu(self.menu)
+        self.icon.activated.connect(self._activated)
         self.icon.show()
+
+    def _activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.ctl.open_settings()
 
     def _add(self, text, slot) -> QAction:
         action = self.menu.addAction(text)

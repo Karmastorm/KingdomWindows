@@ -22,3 +22,20 @@ Run with `.venv\Scripts\python -m kingdomwindows`. Start with WoW in windowed mo
 - [ ] Start WoW with Maximized ticked → placed at exact slot size.
 - [ ] Swap across monitors with different scaling keeps exact slot size.
 - [ ] Hand-edit settings.json with a bad `log_level` (e.g. "LOUD") → app still starts, the file is moved to settings.json.bad and a tray warning appears.
+
+## Settings window (Plan 2)
+
+- [ ] Tray → Settings… opens the window; double-clicking the tray icon and starting the app a second time both bring the same window to the front.
+- [ ] Profiles: New, Duplicate, rename, Delete (with confirmation); the tray Profile menu follows each change immediately.
+- [ ] Switching profiles with unsaved changes asks Save / Discard / Cancel, and each choice does what it says.
+- [ ] Layout: dragging a slot snaps to monitor edges and other slots; dragging onto the second monitor moves it there; the corner handle resizes; Keep aspect ratio holds the monitor's shape.
+- [ ] Layout: Presets… → Main + strip / Grid / Main + grid / Grid across all monitors each produce the expected slots; Apply re-arranges the running clients without restarting them.
+- [ ] Clients: status column shows Main slot / Slot N / Not running live while clients start and close.
+- [ ] Clients: with 6 game windows and 5 clients, the sixth appears under "Game windows without a client"; Assign window… on Client 1 and clicking that window makes it Client 1 (title and slot change).
+- [ ] Assign window… then Cancel (or wait 15 s) does nothing; clicking Notepad shows a red message.
+- [ ] Hotkeys: while a box is selected, Ctrl+F2 does not swap clients; after leaving the box it works again. Setting two actions to the same keys shows a red "same keys as" message.
+- [ ] A hotkey taken by another program shows "already used by another program" in red after Apply.
+- [ ] Options: changing border colors and Apply updates the overlay; turning off hover stops hover focus.
+- [ ] Invalid input (empty process names, bad title regex) shows a red message in the status line and nothing is saved.
+- [ ] Restart as administrator: the elevated copy starts, takes over the tray and Settings opens with a second start.
+- [ ] Exit while Settings has unsaved changes: the app exits without a dialog and restores the windows.
