@@ -6,7 +6,7 @@ from kingdomwindows.engine.events import (CLIENT_ADDED, CLIENT_REMOVED, LAYOUT_A
 from kingdomwindows.engine.session import Session
 from kingdomwindows.model import presets
 from kingdomwindows.model.geometry import Rect
-from support import M2, Recorder, make_profile
+from support import M2, Recorder, build_engine, make_profile
 
 MAIN = Rect(0, 0, 2560, 1080)
 S1 = Rect(0, 1080, 1280, 360)
@@ -189,3 +189,26 @@ def test_prepare_restores_maximized_windows():
     arr.apply_layout()
     assert ("restore", 101) in fake.calls
     assert fake.windows[101].maximized is False
+
+def test_release_one_restores_only_that_window():
+    e = build_engine()
+    e.arranger.release(e.session.clients[0])
+    assert e.fake.windows[101].title == "World of Warcraft"
+    assert e.fake.windows[101].style == 0x10CF0000
+    assert e.fake.windows[102].title == "Test - Client 2"
+
+
+def test_swap_identities_trades_windows_without_moving_them():
+    from kingdomwindows.engine.events import LAYOUT_APPLIED
+    e = build_engine()
+    rec = Recorder(e.bus, LAYOUT_APPLIED)
+    a, b = e.session.clients[0], e.session.clients[1]
+    rect_a, rect_b = e.fake.windows[101].rect, e.fake.windows[102].rect
+    slot_a, slot_b = a.slot, b.slot
+    e.arranger.swap_identities(a, b)
+    assert (a.hwnd, b.hwnd) == (102, 101)
+    assert (a.slot, b.slot) == (slot_b, slot_a)
+    assert e.fake.windows[101].rect == rect_a and e.fake.windows[102].rect == rect_b
+    assert e.fake.windows[102].title == "Test - Client 1"
+    assert e.fake.windows[101].title == "Test - Client 2"
+    assert rec.names() == [LAYOUT_APPLIED]

@@ -91,3 +91,47 @@ def test_load_failure_leaves_no_half_loaded_profile():
         rt.load(make_profile(1))
     assert (rt.profile, rt.session, rt.arranger, rt.tracker, rt.actions, rt.hover_logic) == (
         None, None, None, None, None, None)
+
+def test_client_status_and_unplaced_windows():
+    fake, bus, reg, rt, _ = setup()
+    assert rt.client_status() == [] and rt.unplaced_windows() == []
+    fake.add(101)
+    rt.load(make_profile(2))
+    st = rt.client_status()
+    assert [(s.number, s.running, s.slot, s.is_main) for s in st] == [(1, True, 0, True), (2, False, None, False)]
+
+
+def test_update_layout_keeps_assignments_and_rehomes_displaced_clients():
+    from kingdomwindows.model import presets
+    from support import M1
+    fake, bus, reg, rt, _ = setup()
+    for h in (101, 102, 103):
+        fake.add(h)
+    rt.load(make_profile(3))                       # slots: main, small 1, small 2
+    assert [c.slot for c in rt.session.clients] == [0, 1, 2]
+    rt.update_layout(presets.grid(M1, 2, 1))      # only 2 slots now
+    assert [c.slot for c in rt.session.clients] == [0, 1, None]
+    assert fake.windows[101].rect == Rect(0, 0, 1280, 1440)
+    assert rt.profile.layout.slots[1].rect == Rect(1280, 0, 1280, 1440)
+
+
+def test_suspend_and_resume_hotkeys():
+    fake, bus, reg, rt, _ = setup()
+    rt.load(make_profile(2))
+    assert len(reg.registered) == 5
+    rt.suspend_hotkeys()
+    assert reg.registered == {}
+    assert rt.resume_hotkeys() == []
+    assert len(reg.registered) == 5
+    assert rt.resume_hotkeys() == []               # not suspended: no-op
+    assert len(reg.registered) == 5
+
+
+def test_hotkey_failures_and_assign_passthrough():
+    from kingdomwindows.model.hotkey import MOD_CONTROL
+    fake, bus = FakeWin32(), EventBus()
+    rt = Runtime(fake, bus, lambda spec: 1, registrar=FakeRegistrar(deny={(MOD_CONTROL, 0x70)}),
+                 clock=lambda: 0.0)
+    assert rt.assign(1, 101) == "No profile is active."
+    rt.load(make_profile(1))
+    assert rt.hotkey_failures() == {"client:1": "already used by another program"}

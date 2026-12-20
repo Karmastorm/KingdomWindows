@@ -131,3 +131,37 @@ def test_unplaced_window_is_adopted_when_a_client_frees_up():
     tracker.poll()
     assert session.clients[0].hwnd == 102
     assert session.unplaced == {}
+
+def test_assign_unplaced_window_replaces_clients_window():
+    fake, session, tracker, _ = setup(make_profile(1))
+    fake.add(101)
+    fake.add(102, title="Other WoW")
+    tracker.poll()
+    assert session.clients[0].hwnd == 101 and 102 in session.unplaced
+    assert tracker.assign(1, 102) is None
+    cs = session.clients[0]
+    assert cs.hwnd == 102 and cs.slot == 0
+    assert fake.windows[102].title == "Test - Client 1"
+    assert fake.windows[101].title == "World of Warcraft"      # released
+    assert fake.windows[101].style == 0x10CF0000
+    assert list(session.unplaced) == [101]
+
+
+def test_assign_window_of_other_client_swaps_identities():
+    fake, session, tracker, _ = setup()
+    fake.add(101)
+    fake.add(102)
+    tracker.poll()
+    assert tracker.assign(1, 102) is None
+    assert session.clients[0].hwnd == 102 and session.clients[1].hwnd == 101
+
+
+def test_assign_rejects_missing_and_foreign_windows():
+    fake, session, tracker, _ = setup()
+    fake.add(101)
+    fake.add(500, title="Notepad", exe="notepad.exe")
+    tracker.poll()
+    assert "no client 9" in tracker.assign(9, 101)
+    assert "not a visible" in tracker.assign(1, 4242)
+    assert "notepad.exe" in tracker.assign(2, 500)
+    assert tracker.assign(1, 101) is None            # already that client: nothing to do

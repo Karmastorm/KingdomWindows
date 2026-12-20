@@ -131,11 +131,27 @@ class Arranger:
         self.api.move_many(moves)
         self.bus.emit(LAYOUT_APPLIED)
 
+    def release(self, cs: ClientState) -> None:
+        """Give one window back its original borders and title (its position is left alone)."""
+        if cs.hwnd is None or not self.api.is_window(cs.hwnd):
+            return
+        if cs.orig_style is not None and self.api.get_style(cs.hwnd) != cs.orig_style:
+            self.api.set_style(cs.hwnd, *cs.orig_style)
+        if self._opts.rename_titles and cs.orig_title is not None:
+            self.api.set_title(cs.hwnd, cs.orig_title)
+
     def release_all(self) -> None:
         for cs in self.session.running():
-            if not self.api.is_window(cs.hwnd):
-                continue
-            if cs.orig_style is not None and self.api.get_style(cs.hwnd) != cs.orig_style:
-                self.api.set_style(cs.hwnd, *cs.orig_style)
-            if self._opts.rename_titles and cs.orig_title is not None:
-                self.api.set_title(cs.hwnd, cs.orig_title)
+            self.release(cs)
+
+    def swap_identities(self, a: ClientState, b: ClientState) -> None:
+        """Two clients trade windows (the user said 'that window is client N'); nothing moves."""
+        for attr in ("hwnd", "pid", "slot", "orig_style", "orig_title"):
+            value_a, value_b = getattr(a, attr), getattr(b, attr)
+            setattr(a, attr, value_b)
+            setattr(b, attr, value_a)
+        if self._opts.rename_titles:
+            for cs in (a, b):
+                if cs.hwnd is not None:
+                    self.api.set_title(cs.hwnd, client_title(self.session.profile.name, cs.name))
+        self.bus.emit(LAYOUT_APPLIED)

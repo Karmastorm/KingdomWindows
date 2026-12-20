@@ -75,6 +75,38 @@ class ClientTracker:
             if cs.number in self.session.pending_launch:
                 self.session.pending_launch.remove(cs.number)
 
+    def assign(self, number: int, hwnd: int) -> str | None:
+        """The user clicked window `hwnd` for client `number`. Returns a message on failure."""
+        s = self.session
+        cs = s.client(number)
+        if cs is None:
+            return f"There is no client {number}."
+        windows = {w.hwnd: w for w in self.api.list_windows()}
+        w = windows.get(hwnd)
+        if w is None:
+            return "That is not a visible game window."
+        if w.exe not in self._names:
+            names = ", ".join(s.profile.match.process_names)
+            return f"That window belongs to {w.exe or 'an unknown program'}, not {names}."
+        if cs.hwnd == hwnd:
+            return None
+        other = s.by_hwnd(hwnd)
+        if other is not None:
+            self.arranger.swap_identities(cs, other)
+            return None
+        s.unplaced.pop(hwnd, None)
+        if cs.running:
+            old = windows.get(cs.hwnd)
+            self.arranger.release(cs)
+            self.arranger.forget(cs)          # remembers the slot so the new window takes it
+            if old is not None:
+                s.unplaced[old.hwnd] = WindowInfo(old.hwnd, old.pid, self.api.get_title(old.hwnd), old.exe)
+        s.launched_pids = {pid: n for pid, n in s.launched_pids.items() if n != number}
+        if number in s.pending_launch:
+            s.pending_launch.remove(number)
+        self.arranger.adopt(cs, w)
+        return None
+
     def _check_elevation(self, w: WindowInfo) -> None:
         if self._elevation_warned:
             return
