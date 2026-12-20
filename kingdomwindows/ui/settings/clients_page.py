@@ -79,6 +79,7 @@ class ClientsPage(QWidget):
 
     # ---- page protocol ----------------------------------------------------------------
     def load(self, profile, active: bool) -> None:
+        self.shutdown()     # a pick in flight belongs to the previous draft/profile
         self.active = active
         row = max(0, min(self.selected_row(), len(profile.clients) - 1))
         self._fill_table()
@@ -172,6 +173,10 @@ class ClientsPage(QWidget):
             return
         if not text.strip():
             c.launch = None
+            for w in (self.args_edit, self.dir_edit):    # keep widgets in step with the draft
+                w.blockSignals(True)
+                w.clear()
+                w.blockSignals(False)
         elif c.launch is None:
             c.launch = LaunchSpec(text)
         else:

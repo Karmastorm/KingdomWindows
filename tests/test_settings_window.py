@@ -301,3 +301,30 @@ def test_assign_cancel_and_rejection(crowd):
     p._picked(500)
     assert "notepad.exe" in crowd.win.status.text()
     assert "#d9534f" in crowd.win.status.styleSheet()
+
+
+def test_loading_another_profile_cancels_a_pending_assign(crowd, qtbot):
+    p = crowd.page
+    before = crowd.runtime.session.clients[0].hwnd
+    p.table.selectRow(0)
+    p.assign_btn.click()
+    assert p.picker.active
+    crowd.win.select_profile("EverQuest")
+    assert not p.picker.active and not p.cancel_btn.isVisibleTo(crowd.win)
+    crowd.fake.cursor = (100, 100)
+    crowd.fake.buttons = True
+    qtbot.wait(150)
+    crowd.fake.buttons = False
+    qtbot.wait(150)                     # a stale click must not reach the runtime
+    assert crowd.runtime.session.clients[0].hwnd == before
+
+
+def test_clearing_exe_resets_launch_widgets(crowd):
+    p, w = crowd.page, crowd.win
+    p.table.selectRow(1)
+    edit(p.exe_edit, r"C:\Games\Wow.exe")
+    edit(p.args_edit, "-console")
+    edit(p.exe_edit, "")
+    assert p.args_edit.text() == "" and p.dir_edit.text() == ""
+    edit(p.exe_edit, r"D:\Wow.exe")
+    assert w.draft.clients[1].launch.args == p.args_edit.text() == ""
