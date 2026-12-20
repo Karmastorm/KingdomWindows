@@ -51,8 +51,20 @@ def test_conflicts_are_reported_and_others_still_work():
     reg, acts = FakeRegistrar(deny={(MOD_CONTROL, 0x71)}), StubActions()
     svc = HotkeyService(reg)
     failures = svc.bind(HotkeyMap(), acts, client_count=3)
-    assert failures == ["Ctrl+F2 (Client 2) is already used by another program"]
+    assert failures == ["Ctrl+F2 (Client 2): already used by another program"]
+    assert svc.failed == {"client:2": "already used by another program"}
     assert len(reg.registered) == 5
+
+
+def test_duplicate_combo_is_registered_once_and_reported():
+    reg, acts = FakeRegistrar(), StubActions()
+    svc = HotkeyService(reg)
+    failures = svc.bind(HotkeyMap(cycle_next="Ctrl+F1"), acts, client_count=2)
+    assert failures == ["Ctrl+F1 (Cycle next): same keys as Client 1"]
+    assert svc.failed == {"cycle_next": "same keys as Client 1"}
+    assert len(reg.registered) == 4          # F1, F2, cycle prev, toggle hover
+    svc.clear()
+    assert svc.failed == {}
 
 
 def test_rebind_and_clear_unregister_everything():

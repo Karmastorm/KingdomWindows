@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Callable, Protocol
 
-from ..model.hotkey import MOD_NOREPEAT, parse_hotkey
-from ..model.profile import HotkeyMap
+from ..model.hotkey import MOD_NOREPEAT, Hotkey, parse_hotkey
+from ..model.profile import HotkeyMap, hotkey_fields
 
 
 class HotkeyRegistrar(Protocol):
@@ -33,29 +33,32 @@ class HotkeyService:
         self.registrar = registrar
         self._bindings: dict[int, Binding] = {}
         self.failures: list[str] = []
+        self.failed: dict[str, str] = {}     # field id -> reason
+
+    @staticmethod
+    def _action(field: str, actions: ActionTarget) -> Callable[[], None]:
+        if field.startswith("client:"):
+            return partial(actions.activate, int(field.split(":", 1)[1]))
+        return {"cycle_next": partial(actions.cycle, 1), "cycle_prev": partial(actions.cycle, -1),
+                "toggle_hover": actions.toggle_hover, "reapply_layout": actions.reapply}[field]
 
     def bind(self, hotkeys: HotkeyMap, actions: ActionTarget, client_count: int) -> list[str]:
         self.clear()
-        items: list[tuple[str, str, Callable[[], None]]] = [
-            (hotkeys.clients[i], f"Client {i + 1}", partial(actions.activate, i + 1))
-            for i in range(min(client_count, len(hotkeys.clients)))
-        ]
-        items += [
-            (hotkeys.cycle_next, "Cycle next", partial(actions.cycle, 1)),
-            (hotkeys.cycle_prev, "Cycle previous", partial(actions.cycle, -1)),
-            (hotkeys.toggle_hover, "Toggle hover", actions.toggle_hover),
-            (hotkeys.reapply_layout, "Re-apply layout", actions.reapply),
-        ]
-        next_id = 1
-        for text, label, fn in items:
+        seen: dict[Hotkey, str] = {}
+        for hotkey_id, (field, label, text) in enumerate(hotkey_fields(hotkeys, client_count), start=1):
             if not text:
                 continue
             hk = parse_hotkey(text)
-            if self.registrar.register(next_id, hk.mods | MOD_NOREPEAT, hk.vk):
-                self._bindings[next_id] = Binding(text, label, fn)
+            if hk in seen:
+                reason = f"same keys as {seen[hk]}"
+            elif self.registrar.register(hotkey_id, hk.mods | MOD_NOREPEAT, hk.vk):
+                seen[hk] = label
+                self._bindings[hotkey_id] = Binding(text, label, self._action(field, actions))
+                continue
             else:
-                self.failures.append(f"{text} ({label}) is already used by another program")
-            next_id += 1
+                reason = "already used by another program"
+            self.failed[field] = reason
+            self.failures.append(f"{text} ({label}): {reason}")
         return list(self.failures)
 
     def clear(self) -> None:
@@ -63,6 +66,7 @@ class HotkeyService:
             self.registrar.unregister(hotkey_id)
         self._bindings.clear()
         self.failures = []
+        self.failed = {}
 
     def handle(self, hotkey_id: int) -> bool:
         binding = self._bindings.get(hotkey_id)

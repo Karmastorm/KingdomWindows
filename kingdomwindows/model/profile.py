@@ -45,6 +45,51 @@ class HotkeyMap:
     reapply_layout: str = ""
 
 
+_ACTION_FIELDS = (("cycle_next", "Cycle next"), ("cycle_prev", "Cycle previous"),
+                  ("toggle_hover", "Toggle hover"), ("reapply_layout", "Re-apply layout"))
+
+
+def hotkey_fields(hotkeys: HotkeyMap, client_count: int) -> list[tuple[str, str, str]]:
+    """(field id, label, hotkey text) for every action that can have a hotkey, in display order."""
+    items = [(f"client:{i + 1}", f"Client {i + 1}", hotkeys.clients[i] if i < len(hotkeys.clients) else "")
+             for i in range(client_count)]
+    items += [(field, label, getattr(hotkeys, field)) for field, label in _ACTION_FIELDS]
+    return items
+
+
+def set_hotkey(hotkeys: HotkeyMap, field: str, text: str) -> None:
+    if field.startswith("client:"):
+        index = int(field.split(":", 1)[1]) - 1
+        if index < 0:
+            raise ValueError(f"unknown hotkey field {field!r}")
+        while len(hotkeys.clients) <= index:
+            hotkeys.clients.append("")
+        hotkeys.clients[index] = text
+    elif field in dict(_ACTION_FIELDS):
+        setattr(hotkeys, field, text)
+    else:
+        raise ValueError(f"unknown hotkey field {field!r}")
+
+
+def hotkey_conflicts(hotkeys: HotkeyMap, client_count: int) -> dict[str, str]:
+    """Problems to show next to each hotkey before saving: invalid text, or keys used twice."""
+    problems: dict[str, str] = {}
+    seen: dict = {}
+    for field, label, text in hotkey_fields(hotkeys, client_count):
+        if not text:
+            continue
+        try:
+            hk = parse_hotkey(text)
+        except ValueError as e:
+            problems[field] = str(e)
+            continue
+        if hk in seen:
+            problems[field] = f"same keys as {seen[hk]}"
+        else:
+            seen[hk] = label
+    return problems
+
+
 @dataclass
 class OverlayStyle:
     enabled: bool = True

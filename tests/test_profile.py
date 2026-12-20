@@ -114,3 +114,31 @@ def test_process_names_string_is_rejected():
     d["match"]["process_names"] = "Wow.exe"
     with pytest.raises(ValueError):
         profile_from_dict(d)
+
+
+def test_hotkey_fields_cover_every_client_and_action():
+    from kingdomwindows.model.profile import HotkeyMap, hotkey_fields
+    fields = hotkey_fields(HotkeyMap(), client_count=13)
+    assert fields[0] == ("client:1", "Client 1", "Ctrl+F1")
+    assert fields[12] == ("client:13", "Client 13", "")     # no default beyond F12
+    assert [f[0] for f in fields[13:]] == ["cycle_next", "cycle_prev", "toggle_hover", "reapply_layout"]
+
+
+def test_set_hotkey_grows_client_list_and_sets_actions():
+    from kingdomwindows.model.profile import HotkeyMap, set_hotkey
+    hk = HotkeyMap()
+    set_hotkey(hk, "client:14", "Ctrl+Shift+1")
+    assert len(hk.clients) == 14 and hk.clients[12] == "" and hk.clients[13] == "Ctrl+Shift+1"
+    set_hotkey(hk, "reapply_layout", "Ctrl+Alt+R")
+    assert hk.reapply_layout == "Ctrl+Alt+R"
+    with pytest.raises(ValueError):
+        set_hotkey(hk, "bogus", "Ctrl+A")
+
+
+def test_hotkey_conflicts_reports_duplicates_and_invalid_text():
+    from kingdomwindows.model.profile import HotkeyMap, hotkey_conflicts
+    hk = HotkeyMap(cycle_next="ctrl+f2", toggle_hover="Ctrl+Nope")
+    problems = hotkey_conflicts(hk, client_count=3)
+    assert problems == {"cycle_next": "same keys as Client 2",
+                        "toggle_hover": "unknown key 'Nope' in 'Ctrl+Nope'"}
+    assert hotkey_conflicts(HotkeyMap(), client_count=3) == {}

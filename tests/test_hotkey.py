@@ -1,7 +1,8 @@
 import pytest
 
-from kingdomwindows.model.hotkey import (MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Hotkey,
-                                         parse_hotkey)
+from kingdomwindows.model import hotkey as hotkey_mod
+from kingdomwindows.model.hotkey import (MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MODIFIER_VKS,
+                                         Hotkey, format_hotkey, parse_hotkey, vk_name)
 
 
 def test_function_keys():
@@ -25,3 +26,24 @@ def test_letters_digits_and_named_keys():
 def test_invalid(text):
     with pytest.raises(ValueError):
         parse_hotkey(text)
+
+
+def test_format_orders_modifiers_and_names_keys():
+    assert format_hotkey(MOD_WIN | MOD_SHIFT | MOD_ALT | MOD_CONTROL, 0x70) == "Ctrl+Alt+Shift+Win+F1"
+    assert format_hotkey(MOD_CONTROL, ord("A")) == "Ctrl+A"
+    assert format_hotkey(MOD_ALT, 0x22) == "Alt+PageDown"
+    assert format_hotkey(MOD_CONTROL, 0x65) == "Ctrl+Num5"
+    assert format_hotkey(MOD_CONTROL, 0xBD) == "Ctrl+Minus"
+
+
+def test_every_named_key_round_trips():
+    for vk in list(hotkey_mod._VK_NAMES) + [ord(c) for c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"]:
+        assert parse_hotkey(format_hotkey(MOD_CONTROL, vk)) == Hotkey(MOD_CONTROL, vk)
+
+
+def test_vk_name_ignores_modifiers_and_unknown_keys():
+    assert vk_name(0x11) is None and 0x11 in MODIFIER_VKS
+    assert vk_name(0xFF) is None
+    assert vk_name(0x0D) == "Enter"
+    with pytest.raises(ValueError):
+        format_hotkey(MOD_CONTROL, 0xFF)
