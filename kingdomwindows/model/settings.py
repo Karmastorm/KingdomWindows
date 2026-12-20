@@ -19,10 +19,12 @@ def settings_to_dict(s: Settings) -> dict:
 
 
 def settings_from_dict(d: dict) -> Settings:
+    if not isinstance(d, dict):
+        raise ValueError("malformed settings: must be an object")
     d = dict(d)
     if d.pop("schema_version", None) != SETTINGS_SCHEMA_VERSION:
         raise ValueError("unsupported settings schema_version")
     try:
         return Settings(**d)
-    except TypeError as e:
+    except (TypeError, AttributeError) as e:
         raise ValueError(f"malformed settings: {e!r}") from e

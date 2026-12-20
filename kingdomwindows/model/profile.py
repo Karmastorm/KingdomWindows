@@ -108,30 +108,42 @@ def _rect(d: dict) -> Rect:
     return Rect(int(d["x"]), int(d["y"]), int(d["w"]), int(d["h"]))
 
 
+def _obj(value, what: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"malformed profile: {what} must be an object")
+    return value
+
+
 def profile_from_dict(d: dict) -> Profile:
+    d = _obj(d, "profile")
     if d.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported schema_version {d.get('schema_version')!r}")
     try:
         clients = []
         for c in d["clients"]:
+            c = _obj(c, "client")
             launch = c.get("launch")
             clients.append(ClientDef(name=str(c["name"]), character=str(c.get("character", "")),
-                                     launch=LaunchSpec(**launch) if launch else None))
-        slots = [Slot(str(s["monitor_id"]), _rect(s["rect"]), bool(s.get("is_main", False)))
-                 for s in d["layout"]["slots"]]
-        opts = dict(d.get("options", {}))
-        overlay = OverlayStyle(**opts.pop("overlay", {}))
+                                     launch=LaunchSpec(**_obj(launch, "launch")) if launch else None))
+        slots = []
+        for s in _obj(d["layout"], "layout")["slots"]:
+            s = _obj(s, "slot")
+            slots.append(Slot(str(s["monitor_id"]), _rect(_obj(s["rect"], "rect")),
+                              bool(s.get("is_main", False))))
+        match = _obj(d["match"], "match")
+        opts = dict(_obj(d.get("options", {}), "options"))
+        overlay = OverlayStyle(**_obj(opts.pop("overlay", {}), "overlay"))
         p = Profile(
             name=str(d["name"]),
-            match=MatchRule(list(d["match"]["process_names"]), d["match"].get("title_regex")),
+            match=MatchRule(list(match["process_names"]), match.get("title_regex")),
             clients=clients,
             layout=Layout(slots),
-            hotkeys=HotkeyMap(**d.get("hotkeys", {})),
+            hotkeys=HotkeyMap(**_obj(d.get("hotkeys", {}), "hotkeys")),
             options=ProfileOptions(**opts, overlay=overlay),
         )
-    except (KeyError, TypeError) as e:
+        p.validate()  # ValueError from validate() propagates with its own message
+    except (KeyError, TypeError, AttributeError) as e:
         raise ValueError(f"malformed profile: {e!r}") from e
-    p.validate()
     return p
 
 

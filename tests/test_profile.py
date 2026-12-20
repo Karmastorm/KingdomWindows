@@ -80,3 +80,19 @@ def test_settings_round_trip():
     assert settings_from_dict(json.loads(json.dumps(settings_to_dict(s)))) == s
     with pytest.raises(ValueError):
         settings_from_dict({"schema_version": 1, "nope": 1})
+
+
+def test_non_object_top_level_raises_value_error():
+    with pytest.raises(ValueError):
+        profile_from_dict([])
+    with pytest.raises(ValueError):
+        settings_from_dict([])
+
+
+def test_wrong_typed_options_raise_value_error():
+    d = _dict()
+    d["options"] = []
+    with pytest.raises(ValueError, match="malformed"):
+        profile_from_dict(d)
+    with pytest.raises(ValueError, match="malformed"):
+        profile_from_dict(_dict(**{"options.hover_delay_ms": "x"}))
